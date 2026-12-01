@@ -561,6 +561,8 @@ class Dense2Corpus:
 class Sparse2Corpus:
     """Convert a matrix in scipy.sparse format into a streaming Gensim corpus.
 
+    Repeated coordinates are summed so each document contains each term ID once.
+
     See Also
     --------
     :func:`~gensim.matutils.corpus2csc`
@@ -584,6 +586,10 @@ class Sparse2Corpus:
             self.sparse = sparse.tocsc()
         else:
             self.sparse = sparse.tocsr().T  # make sure shape[1]=number of docs (needed in len())
+
+        if not self.sparse.has_canonical_format:
+            self.sparse = self.sparse.copy()
+            self.sparse.sum_duplicates()
 
     def __iter__(self):
         """
