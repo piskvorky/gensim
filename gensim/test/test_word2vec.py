@@ -281,9 +281,10 @@ class TestWord2VecModel(unittest.TestCase):
 
     def test_cbow_hs_online(self):
         """Test CBOW w/ hierarchical softmax"""
+        # A single worker keeps the seeded similarity check reproducible.
         model = word2vec.Word2Vec(
             sg=0, cbow_mean=1, alpha=0.05, window=5, hs=1, negative=0,
-            min_count=3, epochs=20, seed=42, workers=2
+            min_count=3, epochs=20, seed=42, workers=1
         )
         self.onlineSanity(model)
 
