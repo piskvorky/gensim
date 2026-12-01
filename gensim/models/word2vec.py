@@ -677,6 +677,10 @@ class Word2Vec(utils.SaveLoad):
                     f"({retain_pct:.2f}% of original {original_total}, drops {drop_total})"
                 ),
             )
+            sampling_total = retain_total
+            sampling_items = ((word, self.raw_vocab[word]) for word in retain_words)
+            batch_counts = self.raw_vocab
+            retained_word_count = len(retain_words)
         else:
             logger.info("Updating model with new vocabulary")
             new_total = pre_exist_total = 0
@@ -687,8 +691,6 @@ class Word2Vec(utils.SaveLoad):
                     if self.wv.has_index_for(word):
                         pre_exist_words.append(word)
                         pre_exist_total += v
-                        if not dry_run:
-                            pass
                     else:
                         new_words.append(word)
                         new_total += v
@@ -698,11 +700,22 @@ class Word2Vec(utils.SaveLoad):
                 else:
                     drop_unique += 1
                     drop_total += v
-            if not dry_run:
-                # now update counts
+            # Sampling probabilities depend on all retained counts, including words absent from this batch.
+            if dry_run:
+                sampling_words = self.wv.index_to_key + new_words
+                counts = np.zeros(len(sampling_words), dtype=np.int64)
+                previous = self.wv.expandos.get('count', ())
+                counts[:len(previous)] = previous
+            else:
+                sampling_words = self.wv.index_to_key
                 self.wv.allocate_vecattrs(attrs=['count'], types=[type(0)])
-                for word in self.wv.index_to_key:
-                    self.wv.set_vecattr(word, 'count', self.wv.get_vecattr(word, 'count') + self.raw_vocab.get(word, 0))
+                counts = self.wv.expandos['count']
+            sampling_total = 0
+            for index, word in enumerate(sampling_words):
+                counts[index] += self.raw_vocab.get(word, 0)
+                if not self.null_word or word != '\0':
+                    sampling_total += int(counts[index])
+            sampling_items = zip(sampling_words, counts)
             original_unique_total = len(pre_exist_words) + len(new_words) + drop_unique
             pre_exist_unique_pct = len(pre_exist_words) * 100 / max(original_unique_total, 1)
             new_unique_pct = len(new_words) * 100 / max(original_unique_total, 1)
@@ -714,30 +727,31 @@ class Word2Vec(utils.SaveLoad):
                     f"pre-existing words ({pre_exist_unique_pct:.2f}% of original {original_unique_total})"
                 ),
             )
-            retain_words = new_words + pre_exist_words
             retain_total = new_total + pre_exist_total
+            batch_counts = {word: self.raw_vocab[word] for word in itertools.chain(new_words, pre_exist_words)}
+            retained_word_count = len(batch_counts)
 
         # Precalculate each vocabulary item's threshold for sampling
         if not sample:
             # no words downsampled
-            threshold_count = retain_total
+            threshold_count = sampling_total
         elif sample < 1.0:
             # traditional meaning: set parameter as proportion of total
-            threshold_count = sample * retain_total
+            threshold_count = sample * sampling_total
         else:
             # new shorthand: sample >= 1 means downsample all words with higher count than sample
             threshold_count = int(sample * (3 + np.sqrt(5)) / 2)
 
         downsample_total, downsample_unique = 0, 0
-        for w in retain_words:
-            v = self.raw_vocab[w]
-            word_probability = (np.sqrt(v / threshold_count) + 1) * (threshold_count / v)
-            if word_probability < 1.0:
+        for w, v in sampling_items:
+            if not v or (self.null_word and w == '\0'):
+                continue
+            word_probability = min(1.0, (np.sqrt(v / threshold_count) + 1) * (threshold_count / v))
+            # The report describes this batch, while sample_int applies to future training.
+            batch_count = batch_counts.get(w, 0)
+            if batch_count and word_probability < 1.0:
                 downsample_unique += 1
-                downsample_total += word_probability * v
-            else:
-                word_probability = 1.0
-                downsample_total += v
+            downsample_total += word_probability * batch_count
             if not dry_run:
                 self.wv.set_vecattr(w, 'sample_int', np.uint32(word_probability * (2**32 - 1)))
 
@@ -757,7 +771,7 @@ class Word2Vec(utils.SaveLoad):
         # return from each step: words-affected, resulting-corpus-size, extra memory estimates
         report_values = {
             'drop_unique': drop_unique, 'retain_total': retain_total, 'downsample_unique': downsample_unique,
-            'downsample_total': int(downsample_total), 'num_retained_words': len(retain_words)
+            'downsample_total': int(downsample_total), 'num_retained_words': retained_word_count
         }
 
         if self.null_word:

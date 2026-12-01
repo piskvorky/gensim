@@ -92,6 +92,39 @@ class TestWord2VecModel(unittest.TestCase):
         self.assertEqual(len(model_hs.wv), 14)
         self.assertEqual(len(model_neg.wv), 14)
 
+    def test_updated_downsampling_matches_cumulative_counts(self):
+        initial = {'usual': 1000, 'rare': 4, 'untouched': 100}
+        update = {'usual': 1, 'rare': 250, 'new': 80, 'discarded': 1}
+        combined = {'usual': 1001, 'rare': 254, 'untouched': 100, 'new': 80}
+        for sample in (0, 1e-3, 2):
+            with self.subTest(sample=sample):
+                settings = dict(vector_size=4, min_count=2, sample=sample)
+                reference = word2vec.Word2Vec(**settings)
+                reference.build_vocab_from_freq(combined)
+                model = word2vec.Word2Vec(**settings)
+                model.build_vocab_from_freq(initial)
+                model.build_vocab_from_freq(update, update=True)
+                self.assertEqual(set(model.wv.index_to_key), set(combined))
+                for word, count in combined.items():
+                    self.assertEqual(model.wv.get_vecattr(word, 'count'), count)
+                    self.assertEqual(
+                        model.wv.get_vecattr(word, 'sample_int'), reference.wv.get_vecattr(word, 'sample_int')
+                    )
+
+    def test_downsampling_update_dry_run(self):
+        model = word2vec.Word2Vec(vector_size=4, min_count=2, max_final_vocab=2)
+        model.build_vocab_from_freq({'common': 200, 'unchanged': 100})
+        model.raw_vocab = {'common': 1, 'new': 8, 'discarded': 1}
+        counts = model.wv.expandos['count'].copy()
+        sampling = model.wv.expandos['sample_int'].copy()
+        preview = model.prepare_vocab(update=True, dry_run=True)
+        np.testing.assert_array_equal(model.wv.expandos['count'], counts)
+        np.testing.assert_array_equal(model.wv.expandos['sample_int'], sampling)
+        self.assertNotIn('new', model.wv)
+        self.assertEqual(model.prepare_vocab(update=True), preview)
+        self.assertEqual(preview['retain_total'], 8)
+        self.assertEqual(preview['num_retained_words'], 1)
+
     def test_prune_vocab(self):
         """Test Prune vocab while scanning sentences"""
         sentences = [
