@@ -94,6 +94,7 @@ import numbers
 import os
 import time
 from collections import defaultdict
+from itertools import chain
 
 import numpy as np
 from scipy.special import gammaln, psi  # gamma function utils
@@ -438,7 +439,7 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
 
         if self.id2word is None:
             logger.warning("no word id mapping provided; initializing from corpus, assuming identity")
-            self.id2word = utils.dict_from_corpus(corpus)
+            self.id2word = utils.dict_from_corpus(self._checked_corpus(corpus))
             self.num_terms = len(self.id2word)
         elif len(self.id2word) > 0:
             self.num_terms = 1 + max(self.id2word.keys())
@@ -524,6 +525,19 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
                 "created",
                 msg=f"trained {self} in {time.time() - start:.2f}s",
             )
+
+    @staticmethod
+    def _checked_corpus(corpus):
+        """Check the first document and return the same stream, including that document."""
+        documents = iter(corpus)
+        for first in documents:
+            if not utils.is_corpus([first])[0]:
+                raise ValueError(
+                    "LDA expects a corpus of documents, each a sequence of (term_id, count) pairs. "
+                    "To train on a single bag-of-words document, pass [document]."
+                )
+            return chain((first,), documents)
+        return documents
 
     def init_dir_prior(self, prior, name):
         """Initialize priors for the Dirichlet distribution.
@@ -923,7 +937,7 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
             lencorpus = len(corpus)
         except Exception:
             logger.warning("input corpus stream has no len(); counting documents")
-            lencorpus = sum(1 for _ in corpus)
+            lencorpus = sum(1 for _ in self._checked_corpus(corpus))
         if lencorpus == 0:
             logger.warning("LdaModel.update() called with an empty corpus")
             return
@@ -931,6 +945,7 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
         if chunksize is None:
             chunksize = min(lencorpus, self.chunksize)
 
+        first_pass = self._checked_corpus(corpus)
         self.state.numdocs += lencorpus
 
         if update_every:
@@ -984,7 +999,8 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
             dirty = False
 
             reallen = 0
-            chunks = utils.grouper(corpus, chunksize, as_numpy=chunks_as_numpy, dtype=self.dtype)
+            documents = first_pass if pass_ == 0 else corpus
+            chunks = utils.grouper(documents, chunksize, as_numpy=chunks_as_numpy, dtype=self.dtype)
             for chunk_no, chunk in enumerate(chunks):
                 reallen += len(chunk)  # keep track of how many documents we've processed so far
 

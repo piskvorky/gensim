@@ -224,11 +224,12 @@ class LdaMulticore(LdaModel):
             lencorpus = len(corpus)
         except TypeError:
             logger.warning("input corpus stream has no len(); counting documents")
-            lencorpus = sum(1 for _ in corpus)
+            lencorpus = sum(1 for _ in self._checked_corpus(corpus))
         if lencorpus == 0:
             logger.warning("LdaMulticore.update() called with an empty corpus")
             return
 
+        first_pass = self._checked_corpus(corpus)
         self.state.numdocs += lencorpus
 
         if self.batch:
@@ -288,7 +289,8 @@ class LdaMulticore(LdaModel):
             queue_size, reallen = [0], 0
             other = LdaState(self.eta, self.state.sstats.shape)
 
-            chunk_stream = utils.grouper(corpus, self.chunksize, as_numpy=chunks_as_numpy)
+            documents = first_pass if pass_ == 0 else corpus
+            chunk_stream = utils.grouper(documents, self.chunksize, as_numpy=chunks_as_numpy)
             for chunk_no, chunk in enumerate(chunk_stream):
                 reallen += len(chunk)  # keep track of how many documents we've processed so far
 

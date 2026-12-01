@@ -36,6 +36,45 @@ def test_random_state():
         assert isinstance(utils.get_random_state(testcase), np.random.RandomState)
 
 
+class TestTrainingCorpus(unittest.TestCase):
+    def test_malformed_first_document(self):
+        for id2word in (None, dictionary):
+            for malformed in ([(0, 1), (1, 2)], [[0, 1], [1, 2]], np.array([[0, 1], [1, 2]])):
+                with self.subTest(id2word=id2word, corpus=malformed):
+                    with self.assertRaisesRegex(ValueError, r"documents.*\(term_id, count\)"):
+                        ldamodel.LdaModel(malformed, id2word=id2word)
+
+    def test_first_document_preserved_across_passes(self):
+        class CountingCorpus:
+            def __init__(self, documents):
+                self.documents = documents
+                self.visits = 0
+
+            def __len__(self):
+                return len(self.documents)
+
+            def __iter__(self):
+                for document in self.documents:
+                    self.visits += 1
+                    yield document
+
+        documents = [[], np.array([(0, 2), (1, 1)]), [(1, 2)]]
+        stream = CountingCorpus(documents)
+        settings = dict(id2word=dictionary, num_topics=2, passes=2, eval_every=0, random_state=42)
+        expected = ldamodel.LdaModel(documents, **settings)
+        actual = ldamodel.LdaModel(stream, **settings)
+        self.assertEqual(stream.visits, 2 * len(documents))
+        assert_allclose(actual.get_topics(), expected.get_topics())
+
+    def test_update_rejects_malformed_input_before_counting_it(self):
+        for model_class in (ldamodel.LdaModel, ldamulticore.LdaMulticore):
+            with self.subTest(model=model_class):
+                model = model_class(id2word=dictionary, num_topics=2)
+                with self.assertRaisesRegex(ValueError, r"documents.*\(term_id, count\)"):
+                    model.update([(0, 1)])
+                self.assertEqual(model.state.numdocs, 0)
+
+
 class TestLdaModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
     def setUp(self):
         self.corpus = mmcorpus.MmCorpus(datapath('testcorpus.mm'))
