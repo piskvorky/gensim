@@ -599,6 +599,25 @@ class CallbackAny2Vec:
         model : :class:`~gensim.models.word2vec.Word2Vec` or subclass
             Current model.
 
+        Examples
+        --------
+        Word2Vec updates the word vectors each epoch and clears their cached lengths
+        when ``train()`` finishes. To track cosine neighbors during training, refresh
+        the lengths before the first similarity query at each epoch boundary.
+        Subsequent queries at that boundary reuse the refreshed lengths.
+
+        >>> from gensim.models import Word2Vec
+        >>> from gensim.models.callbacks import CallbackAny2Vec
+        >>> from gensim.test.utils import common_texts
+        >>> class NeighborsAtEpochEnd(CallbackAny2Vec):
+        ...     def on_epoch_end(self, model):
+        ...         model.wv.fill_norms(force=True)
+        ...         self.neighbors = model.wv.most_similar("human", topn=3)
+        >>> monitor = NeighborsAtEpochEnd()
+        >>> model = Word2Vec(common_texts, min_count=1, sample=0, workers=1, epochs=3, callbacks=[monitor])
+        >>> monitor.neighbors == model.wv.most_similar("human", topn=3)
+        True
+
         """
         pass
 
