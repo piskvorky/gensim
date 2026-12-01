@@ -305,6 +305,22 @@ class TestSparse2Corpus(unittest.TestCase):
     def test_getitem_ellipsis(self):
         assert_array_equal(self.s2c[...].sparse.toarray(), self.orig_array)
 
+    def test_duplicate_coordinates(self):
+        rows = sparse.csr_matrix(([1., 1., 1.], [0, 0, 1], [0, 3]), shape=(1, 2))
+        expected_document = [(0, 2.), (1, 1.)]
+        for documents_columns in (True, False):
+            with self.subTest(documents_columns=documents_columns):
+                matrix = (rows.T if documents_columns else rows).copy()
+                corpus = matutils.Sparse2Corpus(matrix, documents_columns=documents_columns)
+
+                self.assertEqual(list(corpus), [expected_document])
+                self.assertEqual(corpus[0], expected_document)
+                assert_array_equal(matutils.corpus2dense(corpus, num_terms=2).T, [[2., 1.]])
+                assert_array_equal(matutils.corpus2csc(corpus, num_terms=2).toarray().T, [[2., 1.]])
+                assert_array_equal(matrix.indices, [0, 0, 1])
+                assert_array_equal(matrix.data, [1., 1., 1.])
+                assert_array_equal(matrix.indptr, [0, 3])
+
 
 if __name__ == '__main__':
     logging.basicConfig(format='%(asctime)s : %(levelname)s : %(message)s', level=logging.DEBUG)
