@@ -14,6 +14,7 @@ import multiprocessing as mp
 from functools import partial
 
 import numpy as np
+from gensim.corpora import Dictionary
 from gensim.matutils import argsort
 from gensim.models.coherencemodel import CoherenceModel, BOOLEAN_DOCUMENT_BASED
 from gensim.models.ldamodel import LdaModel
@@ -85,6 +86,16 @@ class TestCoherenceModel(unittest.TestCase):
         self.assertEqual(cm1.get_coherence_per_topic()[0], cm5.get_coherence())
         self.assertIsInstance(cm3.get_coherence(), np.double)
         self.assertGreater(cm1.get_coherence(), cm2.get_coherence())
+
+    def test_npmi_with_repeated_word_in_overlapping_windows(self):
+        texts = [["a", "b", "a", "c"], ["d", "e", "f"]]
+        model = CoherenceModel(
+            topics=[["a", "c"]], texts=texts, dictionary=Dictionary(texts),
+            coherence="c_npmi", window_size=3, processes=1,
+        )
+        # Of three windows, two contain a, one contains c, and one contains both.
+        expected = np.log((1 / 3) / ((2 / 3) * (1 / 3))) / -np.log(1 / 3)
+        self.assertAlmostEqual(model.get_coherence(), expected)
 
     def testUMass(self):
         """Test U_Mass topic coherence algorithm on given topics"""

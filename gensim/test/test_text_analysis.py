@@ -124,6 +124,17 @@ class TestInvertedIndexAccumulator(BaseTestCases.TextAnalyzerTestBase):
 class TestWordOccurrenceAccumulator(BaseTestCases.TextAnalyzerTestBase):
     accumulator_cls = WordOccurrenceAccumulator
 
+    def test_repeated_token_leaving_window(self):
+        texts = [["left", "left", "middle", "right", "right"], ["right", "left"]]
+        dictionary = Dictionary(texts)
+        accumulator = WordOccurrenceAccumulator(set(dictionary.token2id.values()), dictionary)
+        accumulator.accumulate(texts, window_size=3)
+
+        # left occurs in the first two windows and again in the short second document.
+        self.assertEqual(accumulator.get_occurrences("left"), 3)
+        self.assertEqual(accumulator.get_occurrences("right"), 3)
+        self.assertEqual(accumulator.get_co_occurrences("left", "right"), 2)
+
 
 class TestParallelWordOccurrenceAccumulator(BaseTestCases.TextAnalyzerTestBase):
     accumulator_cls = ParallelWordOccurrenceAccumulator
