@@ -325,7 +325,7 @@ class WordOccurrenceAccumulator(WindowedTextsAnalyzer):
         self._occurrences = np.zeros(self._vocab_size, dtype='uint32')
         self._co_occurrences = sps.lil_matrix((self._vocab_size, self._vocab_size), dtype='uint32')
 
-        self._uniq_words = np.zeros((self._vocab_size + 1,), dtype=bool)  # add 1 for none token
+        self._window_counts = np.zeros(self._vocab_size + 1, dtype=np.intp)  # add 1 for none token
         self._counter = Counter()
 
     def __str__(self):
@@ -359,19 +359,19 @@ class WordOccurrenceAccumulator(WindowedTextsAnalyzer):
 
     def analyze_text(self, window, doc_num=None):
         self._slide_window(window, doc_num)
-        mask = self._uniq_words[:-1]  # to exclude none token
+        mask = self._window_counts[:-1] > 0  # exclude the none token
         if mask.any():
             self._occurrences[mask] += 1
             self._counter.update(itertools.combinations(np.nonzero(mask)[0], 2))
 
     def _slide_window(self, window, doc_num):
         if doc_num != self._current_doc_num:
-            self._uniq_words[:] = False
-            self._uniq_words[np.unique(window)] = True
+            self._window_counts.fill(0)
+            np.add.at(self._window_counts, window, 1)
             self._current_doc_num = doc_num
         else:
-            self._uniq_words[self._token_at_edge] = False
-            self._uniq_words[window[-1]] = True
+            self._window_counts[self._token_at_edge] -= 1
+            self._window_counts[window[-1]] += 1
 
         self._token_at_edge = window[0]
 
