@@ -153,6 +153,9 @@ class TestLdaModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
 
         # did we learn something?
         self.assertFalse(np.allclose(model1.eta, modelauto.eta))
+        posterior = modelauto.state.sstats + modelauto.eta
+        np.testing.assert_allclose(modelauto.state.get_lambda(), posterior)
+        np.testing.assert_allclose(modelauto.expElogbeta, np.exp(modelauto.state.get_Elogbeta()))
 
     def test_eta(self):
         kwargs = dict(
