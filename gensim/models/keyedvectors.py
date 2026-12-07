@@ -613,6 +613,10 @@ class KeyedVectors(utils.SaveLoad):
             for attr, extra in extras:
                 self.expandos[attr][in_vocab_idxs] = extra[in_vocab_mask]
 
+        self.norms = None 
+
+
+
     def __setitem__(self, keys, weights):
         """Add keys and theirs vectors in a manual way.
         If some key is already in the vocabulary, old vector is replaced with the new one.

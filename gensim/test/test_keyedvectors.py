@@ -274,6 +274,23 @@ class TestKeyedVectors(unittest.TestCase):
 
         assert kv.vectors.dtype == REAL
 
+    def test_add_vectors_clears_norms_cache(self):
+        """Adding vectors after most_similar must not reuse stale norms (#2532)."""
+        kv = KeyedVectors(10)
+        kv.add_vectors(['a', 'b'], [np.ones(10), np.ones(10) * 0.5])
+
+        self.assertEqual(kv.most_similar('a', topn=1)[0][0], 'b')
+        self.assertEqual(len(kv.norms), 2)
+
+        kv.add_vectors(['c'], [np.ones(10)])
+        self.assertIsNone(kv.norms)
+
+        key, similarity = kv.most_similar('a', topn=1)[0]
+        self.assertEqual(key, 'b')
+        self.assertAlmostEqual(similarity, 1.0, places=6)
+        self.assertEqual(len(kv.norms), 3)
+
+
     def test_set_item(self):
         """Test that __setitem__ works correctly."""
         vocab_size = len(self.vectors)
