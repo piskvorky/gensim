@@ -917,6 +917,30 @@ class TestSparseTermSimilarityMatrix(unittest.TestCase):
         self.vec1 = self.dictionary.doc2bow([u"government", u"government", u"denied"])
         self.vec2 = self.dictionary.doc2bow([u"government", u"holiday"])
 
+    def test_single_query_soft_cosine_uses_full_document_norm(self):
+        corpus = [[(0, 1.0), (2, 10.0)], []]
+        query = [(0, 1.0)]
+        matrix = SparseTermSimilarityMatrix(scipy.sparse.eye(3, format='csc'))
+        index = similarities.SoftCosineSimilarity(corpus, matrix)
+        expected = [1.0 / math.sqrt(101), 0.0]
+        numpy.testing.assert_allclose(index[query], expected)
+        numpy.testing.assert_allclose(index[[query]][0], expected)
+
+    def test_inner_product_with_unrelated_document_terms(self):
+        # The interaction between terms 1 and 2 affects only the document norm.
+        matrix = SparseTermSimilarityMatrix(scipy.sparse.csc_matrix([
+            [1.0, 0.0, 0.0], [0.0, 1.0, 0.5], [0.0, 0.5, 1.0],
+        ]))
+        query = [(0, 2.0)]
+        corpus = [[(0, 1.0), (1, 2.0), (2, 3.0)], []]
+        for mode, score in [(False, 2.0), (True, 2.0 / math.sqrt(20)),
+                            ('maintain', 2.0 * math.sqrt(14.0 / 20))]:
+            with self.subTest(mode=mode):
+                scores = matrix.inner_product(query, corpus, normalized=(False, mode))
+                numpy.testing.assert_allclose(scores, [[score, 0.0]])
+                scores = matrix.inner_product(corpus, query, normalized=(mode, False))
+                numpy.testing.assert_allclose(scores, [[score], [0.0]])
+
     def test_empty_dictionary(self):
         with self.assertRaises(ValueError):
             SparseTermSimilarityMatrix(self.index, [])
