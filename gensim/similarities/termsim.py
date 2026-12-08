@@ -348,42 +348,6 @@ def _normalize_dense_vector(vector, matrix, normalization):
     return normalized_vector
 
 
-def _normalize_dense_corpus(corpus, matrix, normalization):
-    """Normalize a dense corpus after a change of basis.
-
-    Parameters
-    ----------
-    corpus : MxN ndarray
-        A dense corpus.
-    matrix : NxN ndarray
-        A change-of-basis matrix.
-    normalization : {True, False, 'maintain'}
-        Whether the vector will be L2-normalized (True; corresponds to the soft
-        cosine measure), maintain its L2-norm during the change of basis
-        ('maintain'; corresponds to query expansion with partial membership),
-        or kept as-is (False; corresponds to query expansion).
-
-    Returns
-    -------
-    normalized_corpus : ndarray
-        The normalized dense corpus.
-
-    """
-    if not normalization:
-        return corpus
-
-    # use the following equality: np.diag(A.T.dot(B).dot(A)) == A.T.dot(B).multiply(A.T).sum(axis=1).T
-    corpus_norm = np.multiply(corpus.T.dot(matrix), corpus.T).sum(axis=1).T
-    assert corpus_norm.min() >= 0.0, NON_NEGATIVE_NORM_ASSERTION_MESSAGE
-    if normalization == 'maintain':
-        corpus_norm /= np.multiply(corpus.T, corpus.T).sum(axis=1).T
-    corpus_norm = np.sqrt(corpus_norm)
-
-    normalized_corpus = np.multiply(corpus, 1.0 / corpus_norm)
-    normalized_corpus = np.nan_to_num(normalized_corpus)  # account for division by zero
-    return normalized_corpus
-
-
 def _normalize_sparse_corpus(corpus, matrix, normalization):
     """Normalize a sparse corpus after a change of basis.
 
@@ -411,13 +375,10 @@ def _normalize_sparse_corpus(corpus, matrix, normalization):
     # use the following equality: np.diag(A.T.dot(B).dot(A)) == A.T.dot(B).multiply(A.T).sum(axis=1).T
     corpus_norm = corpus.T.dot(matrix).multiply(corpus.T).sum(axis=1).T
     assert corpus_norm.min() >= 0.0, NON_NEGATIVE_NORM_ASSERTION_MESSAGE
-    if normalization == 'maintain':
-        corpus_norm /= corpus.T.multiply(corpus.T).sum(axis=1).T
     corpus_norm = np.sqrt(corpus_norm)
-
-    normalized_corpus = corpus.multiply(sparse.csr_matrix(1.0 / corpus_norm))
-    normalized_corpus[normalized_corpus == np.inf] = 0  # account for division by zero
-    return normalized_corpus
+    target_norm = np.sqrt(corpus.multiply(corpus).sum(axis=0)) if normalization == 'maintain' else 1.0
+    scale = np.divide(target_norm, corpus_norm, out=np.zeros_like(corpus_norm), where=corpus_norm > 0)
+    return corpus.multiply(sparse.csr_matrix(scale))
 
 
 class SparseTermSimilarityMatrix(SaveLoad):
@@ -583,47 +544,26 @@ class SparseTermSimilarityMatrix(SaveLoad):
                 result = np.clip(result, -1.0, 1.0)
 
             return result[0, 0]
-        elif not is_corpus_X or not is_corpus_Y:
-            if is_corpus_X and not is_corpus_Y:
-                X, Y = Y, X  # make Y the corpus
-                is_corpus_X, is_corpus_Y = is_corpus_Y, is_corpus_X
-                normalized_X, normalized_Y = normalized_Y, normalized_X
-                transposed = True
-            else:
-                transposed = False
 
-            dtype = self.matrix.dtype
-            expanded_X = corpus2csc([X], num_terms=self.matrix.shape[0], dtype=dtype).T.dot(self.matrix)
-            word_indices = np.array(sorted(expanded_X.nonzero()[1]))
-            del expanded_X
+        # Use complete document vectors for the norms, including terms unrelated to the query.
+        transposed = is_corpus_X and not is_corpus_Y
+        if transposed:
+            X, Y = Y, X
+            is_corpus_X, is_corpus_Y = is_corpus_Y, is_corpus_X
+            normalized_X, normalized_Y = normalized_Y, normalized_X
 
-            X = dict(X)
-            X = np.array([X[i] if i in X else 0 for i in word_indices], dtype=dtype)
-            Y = corpus2csc(Y, num_terms=self.matrix.shape[0], dtype=dtype)[word_indices, :].todense()
-            matrix = self.matrix[word_indices[:, None], word_indices].todense()
+        matrix = self.matrix
+        X = corpus2csc(X if is_corpus_X else [X], num_terms=matrix.shape[0], dtype=matrix.dtype)
+        Y = corpus2csc(Y, num_terms=matrix.shape[0], dtype=matrix.dtype)
+        X = _normalize_sparse_corpus(X, matrix, normalized_X)
+        Y = _normalize_sparse_corpus(Y, matrix, normalized_Y)
+        result = X.T.dot(matrix).dot(Y)
 
-            X = _normalize_dense_vector(X, matrix, normalized_X)
-            Y = _normalize_dense_corpus(Y, matrix, normalized_Y)
-            result = X.dot(matrix).dot(Y)
+        if normalized_X is True and normalized_Y is True:
+            result.data = np.clip(result.data, -1.0, 1.0)
 
-            if normalized_X is True and normalized_Y is True:
-                result = np.clip(result, -1.0, 1.0)
-
-            if transposed:
-                result = result.T
-
+        if is_corpus_X:
             return result
-        else:  # if is_corpus_X and is_corpus_Y:
-            dtype = self.matrix.dtype
-            X = corpus2csc(X if is_corpus_X else [X], num_terms=self.matrix.shape[0], dtype=dtype)
-            Y = corpus2csc(Y if is_corpus_Y else [Y], num_terms=self.matrix.shape[0], dtype=dtype)
-            matrix = self.matrix
 
-            X = _normalize_sparse_corpus(X, matrix, normalized_X)
-            Y = _normalize_sparse_corpus(Y, matrix, normalized_Y)
-            result = X.T.dot(matrix).dot(Y)
-
-            if normalized_X is True and normalized_Y is True:
-                result.data = np.clip(result.data, -1.0, 1.0)
-
-            return result
+        scores = result.todense()
+        return scores.T if transposed else scores
