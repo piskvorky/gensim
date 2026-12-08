@@ -377,22 +377,25 @@ class Doc2Vec(Word2Vec):
 
         offset = offsets[thread_id]
         start_doctag = start_doctags[thread_id]
+        # Equal starting tags give earlier workers an empty range, not duplicate documents.
+        end_doctag = start_doctags[thread_id + 1] if thread_id + 1 < len(start_doctags) else self.corpus_count
 
         if self.sg:
             examples, tally, raw_tally = d2v_train_epoch_dbow(
                 self, corpus_file, offset, start_doctag, cython_vocab, cur_epoch,
                 total_examples, total_words, work, neu1, len(self.dv),
-                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf, train_words=self.dbow_words)
+                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf, train_words=self.dbow_words,
+                end_doctag=end_doctag)
         elif self.dm_concat:
             examples, tally, raw_tally = d2v_train_epoch_dm_concat(
                 self, corpus_file, offset, start_doctag, cython_vocab, cur_epoch,
                 total_examples, total_words, work, neu1, len(self.dv),
-                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf)
+                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf, end_doctag=end_doctag)
         else:
             examples, tally, raw_tally = d2v_train_epoch_dm(
                 self, corpus_file, offset, start_doctag, cython_vocab, cur_epoch,
                 total_examples, total_words, work, neu1, len(self.dv),
-                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf)
+                doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf, end_doctag=end_doctag)
 
         return examples, tally, raw_tally
 
