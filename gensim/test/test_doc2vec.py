@@ -14,6 +14,7 @@ import logging
 import unittest
 import os
 from collections import namedtuple
+from unittest.mock import patch
 
 import numpy as np
 from testfixtures import log_capture
@@ -61,6 +62,48 @@ def save_lee_corpus_as_line_sentence(corpus_file):
 
 
 class TestDoc2VecModel(unittest.TestCase):
+    def test_corpus_file_document_ranges(self):
+        """File workers must cover each document once, even with skewed line lengths."""
+        documents = ["alpha beta " * 20, "several short", "tail words", "last document"]
+        for mode in ({"dm": 0}, {"dm": 1}, {"dm": 1, "dm_concat": 1}):
+            for workers in (1, 2, 7):
+                for blank_line in (False, True):
+                    with self.subTest(mode=mode, workers=workers, blank_line=blank_line):
+                        lines = documents.copy()
+                        if blank_line:
+                            lines.insert(1, "")
+                        with temporary_file(get_tmpfile('doc2vec_document_ranges.txt')) as corpus_file:
+                            with open(corpus_file, 'w', encoding='utf-8') as stream:
+                                stream.write("\n".join(lines) + "\n")
+                            model = doc2vec.Doc2Vec(
+                                vector_size=8, window=2, min_count=1, workers=workers,
+                                sample=0, negative=5, epochs=3, seed=1, **mode,
+                            )
+                            model.build_vocab(corpus_file=corpus_file)
+                            before = model.dv.vectors.copy()
+                            counts = []
+                            train_epoch = model._do_train_epoch
+
+                            def record_epoch(*args, **kwargs):
+                                result = train_epoch(*args, **kwargs)
+                                counts.append(result)
+                                return result
+
+                            with patch.object(model, '_do_train_epoch', side_effect=record_epoch):
+                                model.train(
+                                    corpus_file=corpus_file, total_examples=model.corpus_count,
+                                    total_words=model.corpus_total_words, epochs=model.epochs,
+                                )
+                            effective = sum(result[1] for result in counts)
+                            raw = sum(result[2] for result in counts)
+                            expected_words = sum(len(line.split()) for line in lines) * model.epochs
+                            self.assertEqual(sum(result[0] for result in counts), len(lines) * model.epochs)
+                            self.assertEqual(raw, expected_words)
+                            self.assertEqual(effective, expected_words + len(documents) * model.epochs)
+                            for tag, line in enumerate(lines):
+                                changed = not np.array_equal(before[tag], model.dv.vectors[tag])
+                                self.assertEqual(changed, bool(line), f"document {tag}: {line!r}")
+
     def test_persistence(self):
         """Test storing/loading the entire model."""
         tmpf = get_tmpfile('gensim_doc2vec.tst')

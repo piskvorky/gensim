@@ -103,7 +103,7 @@ def d2v_train_epoch_dbow(
         model, corpus_file, offset, start_doctag, _cython_vocab, _cur_epoch, _expected_examples,
         _expected_words, work, neu1, docvecs_count, word_vectors=None, words_lockf=None,
         train_words=False, learn_doctags=True, learn_words=True, learn_hidden=True,
-        doctag_vectors=None, doctags_lockf=None,
+        doctag_vectors=None, doctags_lockf=None, end_doctag=None,
     ):
     """Train distributed bag of words model ("PV-DBOW") by training on a corpus file.
 
@@ -115,6 +115,8 @@ def d2v_train_epoch_dbow(
         The FastText model instance to train.
     corpus_file : str
         Path to corpus file.
+    end_doctag : int, optional
+        Exclusive document tag at which this worker stops. Defaults to docvecs_count.
     _cur_epoch : int
         Current epoch number. Used for calculating and decaying learning rate.
     work : np.ndarray
@@ -169,6 +171,7 @@ def d2v_train_epoch_dbow(
 
     cdef vector[string] doc_words
     cdef long long _doc_tag = start_doctag
+    cdef long long stop_doctag = docvecs_count if end_doctag is None else end_doctag
 
     init_d2v_config(
         &c, model, _alpha, learn_doctags, learn_words, learn_hidden, train_words=train_words,
@@ -178,12 +181,14 @@ def d2v_train_epoch_dbow(
     # release GIL & train on the full corpus, document by document
     with nogil:
         input_stream.reset()
-        while not (input_stream.is_eof() or total_words > expected_words / c.workers):
+        while not input_stream.is_eof() and _doc_tag < stop_doctag:
             effective_words = 0
 
             doc_words = input_stream.read_sentence()
 
             if doc_words.empty():
+                _doc_tag += 1
+                total_documents += 1
                 continue
 
             prepare_c_structures_for_batch(
@@ -244,7 +249,7 @@ def d2v_train_epoch_dbow(
 def d2v_train_epoch_dm(
         model, corpus_file, offset, start_doctag, _cython_vocab, _cur_epoch, _expected_examples,
         _expected_words, work, neu1, docvecs_count, word_vectors=None, words_lockf=None,
-        learn_doctags=True, learn_words=True, learn_hidden=True, doctag_vectors=None, doctags_lockf=None,
+        learn_doctags=True, learn_words=True, learn_hidden=True, doctag_vectors=None, doctags_lockf=None, end_doctag=None,
     ):
     """Train distributed memory model ("PV-DM") by training on a corpus file.
     This method implements the DM model with a projection (input) layer that is either the sum or mean of the context
@@ -258,6 +263,8 @@ def d2v_train_epoch_dm(
         The FastText model instance to train.
     corpus_file : str
         Path to corpus file.
+    end_doctag : int, optional
+        Exclusive document tag at which this worker stops. Defaults to docvecs_count.
     _cur_epoch : int
         Current epoch number. Used for calculating and decaying learning rate.
     work : np.ndarray
@@ -310,6 +317,7 @@ def d2v_train_epoch_dm(
 
     cdef vector[string] doc_words
     cdef long long _doc_tag = start_doctag
+    cdef long long stop_doctag = docvecs_count if end_doctag is None else end_doctag
 
     init_d2v_config(
         &c, model, _alpha, learn_doctags, learn_words, learn_hidden, train_words=False,
@@ -319,12 +327,14 @@ def d2v_train_epoch_dm(
     # release GIL & train on the full corpus, document by document
     with nogil:
         input_stream.reset()
-        while not (input_stream.is_eof() or total_words > expected_words / c.workers):
+        while not input_stream.is_eof() and _doc_tag < stop_doctag:
             effective_words = 0
 
             doc_words = input_stream.read_sentence()
 
             if doc_words.empty():
+                _doc_tag += 1
+                total_documents += 1
                 continue
 
             prepare_c_structures_for_batch(
@@ -399,7 +409,7 @@ def d2v_train_epoch_dm_concat(
         model, corpus_file, offset, start_doctag, _cython_vocab, _cur_epoch, _expected_examples,
         _expected_words, work, neu1, docvecs_count, word_vectors=None, words_lockf=None,
         learn_doctags=True, learn_words=True, learn_hidden=True, doctag_vectors=None,
-        doctags_lockf=None,
+        doctags_lockf=None, end_doctag=None,
     ):
     """Train distributed memory model ("PV-DM") by training on a corpus file, using a concatenation of the context
      window word vectors (rather than a sum or average).
@@ -413,6 +423,8 @@ def d2v_train_epoch_dm_concat(
         The FastText model instance to train.
     corpus_file : str
         Path to corpus file.
+    end_doctag : int, optional
+        Exclusive document tag at which this worker stops. Defaults to docvecs_count.
     _cur_epoch : int
         Current epoch number. Used for calculating and decaying learning rate.
     work : np.ndarray
@@ -464,6 +476,7 @@ def d2v_train_epoch_dm_concat(
 
     cdef vector[string] doc_words
     cdef long long _doc_tag = start_doctag
+    cdef long long stop_doctag = docvecs_count if end_doctag is None else end_doctag
 
     init_d2v_config(
         &c, model, _alpha, learn_doctags, learn_words, learn_hidden, train_words=False,
@@ -473,26 +486,17 @@ def d2v_train_epoch_dm_concat(
     # release GIL & train on the full corpus, document by document
     with nogil:
         input_stream.reset()
-        while not (input_stream.is_eof() or total_words > expected_words / c.workers):
+        while not input_stream.is_eof() and _doc_tag < stop_doctag:
             effective_words = 0
 
             doc_words = input_stream.read_sentence()
 
-            # FIXME? These next 2 lines look fishy to me (gojomo). First, skipping to
-            # 'total_documents' (end) seems it'd do nothing useful. Second, assigning
-            # into what is typically a count (`doctag_len`) from a boolean test is
-            # sketchy, even if in the current limitations of this mode (corpus_file)
-            # only '1' is a workable value. But, this code seems to pass at least
-            # one real has-some-function test (test_dmc_hs_fromfile), and this mode
-            # is rarely used, & I haven't written this code & would prefer to see the
-            # whole duplicate-logic of corpus_file mode removed in favor of an approach
-            # with less duplication. So I'm not sure anything is broken & it's far from
-            # a near-term priority - thus leaving this note.
-            _doc_tag = total_documents
             c.doctag_len = _doc_tag < c.docvecs_count
 
-             # skip doc either empty or without expected number of tags
+            # Empty lines still occupy a document ID in the corpus file.
             if doc_words.empty() or c.expected_doctag_len != c.doctag_len:
+                _doc_tag += 1
+                total_documents += 1
                 continue
 
             prepare_c_structures_for_batch(
