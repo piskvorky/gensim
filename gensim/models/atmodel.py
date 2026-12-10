@@ -652,7 +652,7 @@ class AuthorTopicModel(LdaModel):
         Parameters
         ----------
         corpus : iterable of list of (int, float)
-            The corpus in BoW format.
+            The corpus in BoW format. Document IDs in the author mappings index this batch starting at zero.
         author2doc : dict of (str, list of int), optional
             A dictionary where keys are the names of authors and values are lists of document IDs that the author
             contributes to.
@@ -741,6 +741,7 @@ class AuthorTopicModel(LdaModel):
                 logger.warning("AuthorTopicModel.update() called with an empty corpus")
                 return
 
+            doc_offset = self.total_docs
             self.total_docs += len_input_corpus
 
             # Add new documents in corpus to self.corpus.
@@ -767,23 +768,11 @@ class AuthorTopicModel(LdaModel):
             gamma_new = self.random_state.gamma(100., 1. / 100., (num_new_authors, self.num_topics))
             self.state.gamma = np.vstack([self.state.gamma, gamma_new])
 
-            # Combine author2doc with self.author2doc.
-            # First, increment the document IDs by the number of previously seen documents.
+            # Translate document IDs from the incoming batch to positions in the full corpus.
             for a, doc_ids in author2doc.items():
-                doc_ids = [d + self.total_docs - len_input_corpus for d in doc_ids]
-
-            # For all authors in the input corpus, add the new documents.
-            for a, doc_ids in author2doc.items():
-                if self.author2doc.get(a):
-                    # This is not a new author, append new documents.
-                    self.author2doc[a].extend(doc_ids)
-                else:
-                    # This is a new author, create index.
-                    self.author2doc[a] = doc_ids
-
-            # Add all new documents to self.doc2author.
+                self.author2doc.setdefault(a, []).extend(doc_offset + d for d in doc_ids)
             for d, a_list in doc2author.items():
-                self.doc2author[d] = a_list
+                self.doc2author[doc_offset + d] = a_list
 
             # Train on all documents of authors in input_corpus.
             train_corpus_idx = set()

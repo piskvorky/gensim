@@ -198,6 +198,17 @@ class TestAuthorTopicModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
         sally_topics = matutils.sparse2full(sally_topics, model.num_topics)
         self.assertTrue(all(sally_topics > 0))
 
+    def test_update_preserves_document_authorship(self):
+        model = self.class_(corpus[:2], author2doc={'alice': [0, 1]}, id2word=dictionary, num_topics=2)
+        model.update(corpus[2:4], doc2author={0: ['bob'], 1: ['alice', 'bob']})
+        model.update(corpus[4:5], author2doc={'carol': [0]})
+
+        self.assertEqual(model.author2doc, {'alice': [0, 1, 3], 'bob': [2, 3], 'carol': [4]})
+        self.assertEqual(model.doc2author, {
+            0: ['alice'], 1: ['alice'], 2: ['bob'], 3: ['alice', 'bob'], 4: ['carol'],
+        })
+        model.update()
+
     def test_serialized(self):
         # Test the model using serialized corpora. Basic tests, plus test of update functionality.
 
@@ -517,14 +528,17 @@ class TestAuthorTopicModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
             model = self.class_(id2word=dictionary, chunksize=1, num_topics=2, passes=passes)
             self.assertEqual(final_rhot(model), 1.0)
             # make sure the rhot matches the test after each update
+            documents_trained = 0
             for test_rhot in test_rhots:
                 model.update(corpus, author2doc)
+                # The same authors train on their previous documents and the newly appended ones.
+                documents_trained += len(model.corpus)
 
                 msg = "{}, {}, {}".format(passes, model.num_updates, model.state.numdocs)
                 self.assertAlmostEqual(final_rhot(model), test_rhot, msg=msg)
 
-            self.assertEqual(model.state.numdocs, len(corpus) * len(test_rhots))
-            self.assertEqual(model.num_updates, len(corpus) * len(test_rhots))
+            self.assertEqual(model.state.numdocs, documents_trained)
+            self.assertEqual(model.num_updates, documents_trained)
 
     def test_persistence(self):
         fname = get_tmpfile('gensim_models_atmodel.tst')
