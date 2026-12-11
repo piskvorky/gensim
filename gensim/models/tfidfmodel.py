@@ -328,6 +328,7 @@ class TfidfModel(interfaces.TransformationABC):
                 * Set either the `u` or `b` document normalization in the `smartirs` parameter.
                 * Set either the `corpus` or `dictionary` parameter. The `pivot` will be automatically determined from
                   the properties of the `corpus` or `dictionary`.
+                  The `b` normalization needs term lengths, so it requires the `dictionary` parameter.
 
             If `pivot` is None and you don't follow steps 1 and 2, then pivoted document length normalization will be
             disabled. Default is None.
@@ -398,6 +399,8 @@ class TfidfModel(interfaces.TransformationABC):
             logger.warning("constructor received smartirs; ignoring normalize")
         if n_n in 'ub' and not dictionary and not corpus:
             logger.warning("constructor received no corpus or dictionary; ignoring smartirs[2]")
+        elif n_n == "b" and dictionary is None:
+            logger.warning("constructor received no dictionary to compute term lengths; ignoring smartirs[2]")
         elif n_n == "u":
             self.pivot = 1.0 * self.num_nnz / self.num_docs
         elif n_n == "b":
@@ -519,7 +522,9 @@ class TfidfModel(interfaces.TransformationABC):
             elif n_n == "u":
                 _, old_norm = matutils.unitvec(vector, return_norm=True, norm='unique')
             elif n_n == "b":
-                old_norm = sum(freq * (self.term_lens[termid] + 1.0) for termid, freq in bow)
+                old_norm = sum(
+                    freq * (self.term_lens[termid] + 1.0) for termid, freq in bow if termid in self.term_lens
+                )
         else:
             if self.normalize is True:
                 self.normalize = matutils.unitvec

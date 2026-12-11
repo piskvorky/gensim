@@ -416,6 +416,18 @@ class TestTfidfModel(unittest.TestCase):
         self.assertTrue(np.allclose(sorted(transformed_docs[0]), sorted(expected_docs[0])))
         self.assertTrue(np.allclose(sorted(transformed_docs[1]), sorted(expected_docs[1])))
 
+    def test_pivoted_char_length_normalization_without_dictionary(self):
+        model = tfidfmodel.TfidfModel(corpus, smartirs='nfb')
+        self.assertIsNone(model.pivot)
+        expected = tfidfmodel.TfidfModel(corpus, smartirs='nfn')
+        self.assertTrue(np.allclose(sorted(model[corpus[0]]), sorted(expected[corpus[0]])))
+
+    def test_pivoted_char_length_normalization_unknown_term(self):
+        model = tfidfmodel.TfidfModel(dictionary=dictionary, smartirs='nfb')
+        unknown_id = max(dictionary.keys()) + 1
+        doc = corpus[0]
+        self.assertTrue(np.allclose(sorted(model[doc + [(unknown_id, 2)]]), sorted(model[doc])))
+
     def test_wlocal_wglobal(self):
         def wlocal(tf):
             assert isinstance(tf, np.ndarray)
