@@ -173,10 +173,14 @@ def smartirs_wlocal(tf, local_scheme):
     elif local_scheme == "d":
         return 1 + np.log2(1 + np.log2(tf))
     elif local_scheme == "a":
+        if tf.size == 0:
+            return tf
         return 0.5 + (0.5 * tf / tf.max(axis=0))
     elif local_scheme == "b":
         return tf.astype('bool').astype('int')
     elif local_scheme == "L":
+        if tf.size == 0:
+            return tf
         return (1 + np.log2(tf)) / (1 + np.log2(tf.mean(axis=0)))
 
 

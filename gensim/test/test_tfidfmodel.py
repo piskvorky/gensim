@@ -416,6 +416,12 @@ class TestTfidfModel(unittest.TestCase):
         self.assertTrue(np.allclose(sorted(transformed_docs[0]), sorted(expected_docs[0])))
         self.assertTrue(np.allclose(sorted(transformed_docs[1]), sorted(expected_docs[1])))
 
+    def test_empty_document(self):
+        for smartirs in ('nnn', 'lnn', 'dnn', 'ann', 'bnn', 'Lnn', 'nfc', 'afc', 'Lfc'):
+            model = tfidfmodel.TfidfModel(self.corpus, smartirs=smartirs)
+            with np.errstate(all='raise'):
+                self.assertEqual(model[[]], [], smartirs)
+
     def test_wlocal_wglobal(self):
         def wlocal(tf):
             assert isinstance(tf, np.ndarray)
