@@ -294,7 +294,7 @@ class Doc2Vec(Word2Vec):
         self.dv.vectors_lockf = np.ones(1, dtype=REAL)  # 0.0 values suppress word-backprop-updates; 1.0 allows
 
         super(Doc2Vec, self).__init__(
-            sentences=corpus_iterable,
+            corpus_iterable=corpus_iterable,
             corpus_file=corpus_file,
             vector_size=self.vector_size,
             sg=(1 + dm) % 2,

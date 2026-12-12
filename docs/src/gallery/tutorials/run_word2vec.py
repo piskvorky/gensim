@@ -219,7 +219,7 @@ class MyCorpus:
 import gensim.models
 
 sentences = MyCorpus()
-model = gensim.models.Word2Vec(sentences=sentences)
+model = gensim.models.Word2Vec(corpus_iterable=sentences)
 
 ###############################################################################
 # Once we have our model, we can use it in the same way as in the demo above.

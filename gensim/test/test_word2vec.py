@@ -17,6 +17,7 @@ import tempfile
 import subprocess
 
 import numpy as np
+import pytest
 
 from testfixtures import log_capture
 
@@ -28,6 +29,7 @@ except (ImportError, ValueError):
 
 from gensim import utils
 from gensim.models import word2vec, keyedvectors
+from gensim.models.fasttext import FastText
 from gensim.utils import check_output
 from gensim.test.utils import (
     datapath, get_tmpfile, temporary_file, common_texts as sentences,
@@ -59,6 +61,24 @@ def load_on_instance():
     model.save(tmpf)
     model = word2vec.Word2Vec()  # should fail at this point
     return model.load(tmpf)
+
+
+@pytest.mark.parametrize("model_class, options", [(word2vec.Word2Vec, {}), (FastText, {"bucket": 100})])
+def test_constructor_corpus_iterable(model_class, options):
+    options = dict(options, vector_size=8, min_count=1, workers=1, seed=7, sample=0)
+    canonical = model_class(corpus_iterable=sentences, **options)
+    positional = model_class(sentences, **options)
+    with pytest.warns(DeprecationWarning, match="corpus_iterable"):
+        legacy = model_class(sentences=sentences, **options)
+    for other in (positional, legacy):
+        assert other.corpus_count == canonical.corpus_count == len(sentences)
+        assert other.wv.index_to_key == canonical.wv.index_to_key
+        np.testing.assert_array_equal(other.wv.vectors, canonical.wv.vectors)
+
+    with pytest.raises(TypeError, match="corpus_iterable.*sentences"):
+        model_class(corpus_iterable=sentences, sentences=sentences, **options)
+    with pytest.raises(TypeError, match="corpus_file and corpus_iterable"):
+        model_class(corpus_iterable=sentences, corpus_file=datapath("lee_background.cor"), **options)
 
 
 class TestWord2VecModel(unittest.TestCase):

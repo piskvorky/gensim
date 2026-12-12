@@ -50,7 +50,7 @@ in a single line:
 
 .. sourcecode:: pycon
 
-    >>> model2 = FastText(vector_size=4, window=3, min_count=1, sentences=common_texts, epochs=10)
+    >>> model2 = FastText(vector_size=4, window=3, min_count=1, corpus_iterable=common_texts, epochs=10)
 
 The two models above are instantiated differently, but behave identically.
 For example, we can compare the embeddings they've calculated for the word "computer":
@@ -249,7 +249,7 @@ import numpy as np
 from numpy import ones, vstack, float32 as REAL
 
 import gensim.models._fasttext_bin
-from gensim.models.word2vec import Word2Vec
+from gensim.models.word2vec import Word2Vec, _resolve_corpus_iterable
 from gensim.models.keyedvectors import KeyedVectors, prep_vectors
 from gensim import utils
 from gensim.utils import deprecated
@@ -271,12 +271,12 @@ logger = logging.getLogger(__name__)
 
 class FastText(Word2Vec):
 
-    def __init__(self, sentences=None, corpus_file=None, sg=0, hs=0, vector_size=100, alpha=0.025,
+    def __init__(self, corpus_iterable=None, corpus_file=None, sg=0, hs=0, vector_size=100, alpha=0.025,
                  window=5, min_count=5,
                  max_vocab_size=None, word_ngrams=1, sample=1e-3, seed=1, workers=3, min_alpha=0.0001,
                  negative=5, ns_exponent=0.75, cbow_mean=1, hashfxn=hash, epochs=5, null_word=0, min_n=3, max_n=6,
                  sorted_vocab=1, bucket=2000000, trim_rule=None, batch_words=MAX_WORDS_IN_BATCH, callbacks=(),
-                 max_final_vocab=None, shrink_windows=True,):
+                 max_final_vocab=None, shrink_windows=True, *, sentences=None):
         """Train, use and evaluate word representations learned using the method
         described in `Enriching Word Vectors with Subword Information <https://arxiv.org/abs/1607.04606>`_,
         aka FastText.
@@ -287,16 +287,17 @@ class FastText(Word2Vec):
 
         Parameters
         ----------
-        sentences : iterable of list of str, optional
+        corpus_iterable : iterable of list of str, optional
             Can be simply a list of lists of tokens, but for larger corpora,
             consider an iterable that streams the sentences directly from disk/network.
             See :class:`~gensim.models.word2vec.BrownCorpus`, :class:`~gensim.models.word2vec.Text8Corpus'
             or :class:`~gensim.models.word2vec.LineSentence` in :mod:`~gensim.models.word2vec` module for such
-            examples. If you don't supply `sentences`, the model is left uninitialized -- use if you plan to
-            initialize it in some other way.
+            examples.
+        sentences : iterable of list of str, optional
+            Deprecated keyword alias for `corpus_iterable`.
         corpus_file : str, optional
             Path to a corpus file in :class:`~gensim.models.word2vec.LineSentence` format.
-            You may use this argument instead of `sentences` to get performance boost. Only one of `sentences` or
+            You may use this argument for faster training from a file. Only one of `corpus_iterable` or
             `corpus_file` arguments need to be passed (or none of them, in that case, the model is left
             uninitialized).
         min_count : int, optional
@@ -416,6 +417,7 @@ class FastText(Word2Vec):
             ways. Check the module level docstring for some examples.
 
         """
+        corpus_iterable = _resolve_corpus_iterable(corpus_iterable, sentences)
         self.load = utils.call_on_class_only
         self.load_fasttext_format = utils.call_on_class_only
         self.callbacks = callbacks
@@ -433,7 +435,8 @@ class FastText(Word2Vec):
         self.wv.vectors_ngrams_lockf = ones(1, dtype=REAL)
 
         super(FastText, self).__init__(
-            sentences=sentences, corpus_file=corpus_file, workers=workers, vector_size=vector_size, epochs=epochs,
+            corpus_iterable=corpus_iterable, corpus_file=corpus_file, workers=workers,
+            vector_size=vector_size, epochs=epochs,
             callbacks=callbacks, batch_words=batch_words, trim_rule=trim_rule, sg=sg, alpha=alpha, window=window,
             max_vocab_size=max_vocab_size, max_final_vocab=max_final_vocab,
             min_count=min_count, sample=sample, sorted_vocab=sorted_vocab,
@@ -710,8 +713,8 @@ def load_facebook_model(path, encoding='utf-8'):
         >>> iv_term = fb_model.wv['landlady']
         >>>
         >>> new_sent = [['lord', 'of', 'the', 'rings'], ['lord', 'of', 'the', 'flies']]
-        >>> fb_model.build_vocab(new_sent, update=True)
-        >>> fb_model.train(sentences=new_sent, total_examples=len(new_sent), epochs=5)
+        >>> fb_model.build_vocab(corpus_iterable=new_sent, update=True)
+        >>> _ = fb_model.train(corpus_iterable=new_sent, total_examples=len(new_sent), epochs=5)
 
     Returns
     -------
