@@ -65,6 +65,11 @@ corpus_new = [dictionary_new.doc2bow(text) for text in texts_new]
 
 
 class TestAuthorTopicModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
+    def test_logged_perplexity(self):
+        with self.assertLogs(atmodel.__name__, level='INFO') as logs:
+            per_word_bound = self.model.log_perplexity(corpus, chunk_doc_idx=list(range(len(corpus))))
+        self.assertIn('%.1f perplexity estimate' % np.exp(-per_word_bound), logs.output[-1])
+
     def setUp(self):
         self.corpus = mmcorpus.MmCorpus(datapath('testcorpus.mm'))
         self.class_ = atmodel.AuthorTopicModel

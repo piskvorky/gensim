@@ -826,7 +826,7 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
     def log_perplexity(self, chunk, total_docs=None):
         """Calculate and return per-word likelihood bound, using a chunk of documents as evaluation corpus.
 
-        Also output the calculated statistics, including the perplexity=2^(-bound), to log at INFO level.
+        Log the estimated perplexity, ``exp(-per_word_bound)``, at INFO level.
 
         Parameters
         ----------
@@ -837,8 +837,8 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
 
         Returns
         -------
-        numpy.ndarray
-            The variational bound score calculated for each word.
+        float
+            The variational bound in nats per word.
 
         """
         if total_docs is None:
@@ -848,7 +848,7 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
         perwordbound = self.bound(chunk, subsample_ratio=subsample_ratio) / (subsample_ratio * corpus_words)
         logger.info(
             "%.3f per-word bound, %.1f perplexity estimate based on a held-out corpus of %i documents with %i words",
-            perwordbound, np.exp2(-perwordbound), len(chunk), corpus_words
+            perwordbound, np.exp(-perwordbound), len(chunk), corpus_words
         )
         return perwordbound
 

@@ -20,6 +20,7 @@ from numpy.testing import assert_allclose
 
 from gensim.corpora import mmcorpus, Dictionary
 from gensim.models import ldamodel, ldamulticore
+from gensim.models.callbacks import PerplexityMetric
 from gensim import matutils, utils
 from gensim.test import basetmtests
 from gensim.test.utils import datapath, get_tmpfile, common_texts
@@ -28,6 +29,20 @@ GITHUB_ACTIONS_WINDOWS = os.environ.get('RUNNER_OS') == 'Windows'
 
 dictionary = Dictionary(common_texts)
 corpus = [dictionary.doc2bow(text) for text in common_texts]
+
+
+def test_perplexity_in_natural_log_units(caplog):
+    documents = [[(0, 2), (1, 1)], [(1, 2)]]
+    model = ldamodel.LdaModel(id2word={0: "a", 1: "b"}, num_topics=1, eta=np.ones(2), dtype=np.float64)
+    # With the posterior equal to the Dirichlet(1, 1) prior, E[log p(word)] is -1.
+    model.state.sstats.fill(0)
+    model.sync_state()
+
+    with caplog.at_level(logging.INFO, logger=ldamodel.__name__):
+        per_word_bound = model.log_perplexity(documents)
+    assert_allclose(per_word_bound, -1.0)
+    assert "2.7 perplexity estimate" in caplog.text
+    assert_allclose(PerplexityMetric(corpus=documents).get_value(model=model), np.e)
 
 
 def test_random_state():

@@ -603,7 +603,7 @@ class AuthorTopicModel(LdaModel):
         Returns
         -------
         float
-            Value of per-word likelihood bound.
+            The variational bound in nats per word.
 
         """
         # TODO: This method is very similar to the one in LdaModel. Refactor.
@@ -615,7 +615,7 @@ class AuthorTopicModel(LdaModel):
             (subsample_ratio * corpus_words)
         logger.info(
             "%.3f per-word bound, %.1f perplexity estimate based on a corpus of %i documents with %i words",
-            perwordbound, np.exp2(-perwordbound), len(chunk), corpus_words
+            perwordbound, np.exp(-perwordbound), len(chunk), corpus_words
         )
         return perwordbound
 
