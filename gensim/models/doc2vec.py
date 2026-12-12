@@ -445,16 +445,16 @@ class Doc2Vec(Word2Vec):
     ):
         """Update the model's neural weights.
 
-        To support linear learning-rate decay from (initial) `alpha` to `min_alpha`, and accurate
-        progress-percentage logging, either `total_examples` (count of documents) or `total_words` (count of
-        raw words in documents) **MUST** be provided. If `documents` is the same corpus
-        that was provided to :meth:`~gensim.models.word2vec.Word2Vec.build_vocab` earlier,
-        you can simply use `total_examples=self.corpus_count`.
+        With `corpus_iterable`, supply either `total_examples` or `total_words` for learning-rate
+        decay and progress reporting. With `corpus_file`, supply `total_words` for the file's raw
+        word count. After calling :meth:`~gensim.models.doc2vec.Doc2Vec.build_vocab` on the same
+        corpus, use `total_examples=model.corpus_count` for an iterable or
+        `total_words=model.corpus_total_words` for a file.
 
         To avoid common mistakes around the model's ability to do multiple training passes itself, an
         explicit `epochs` argument **MUST** be provided. In the common and recommended case
-        where :meth:`~gensim.models.word2vec.Word2Vec.train` is only called once,
-        you can set `epochs=self.iter`.
+        where :meth:`~gensim.models.doc2vec.Doc2Vec.train` is only called once,
+        you can set `epochs=model.epochs`.
 
         Parameters
         ----------
@@ -470,7 +470,7 @@ class Doc2Vec(Word2Vec):
         total_examples : int, optional
             Count of documents.
         total_words : int, optional
-            Count of raw words in documents.
+            Count of raw words in documents. Required with `corpus_file`.
         epochs : int, optional
             Number of iterations (epochs) over the corpus.
         start_alpha : float, optional

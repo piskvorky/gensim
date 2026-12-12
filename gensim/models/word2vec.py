@@ -971,11 +971,11 @@ class Word2Vec(utils.SaveLoad):
 
         Notes
         -----
-        To support linear learning-rate decay from (initial) `alpha` to `min_alpha`, and accurate
-        progress-percentage logging, either `total_examples` (count of sentences) or `total_words` (count of
-        raw words in sentences) **MUST** be provided. If `sentences` is the same corpus
-        that was provided to :meth:`~gensim.models.word2vec.Word2Vec.build_vocab` earlier,
-        you can simply use `total_examples=self.corpus_count`.
+        With `corpus_iterable`, supply either `total_examples` or `total_words` for learning-rate
+        decay and progress reporting. With `corpus_file`, supply `total_words` for the file's raw
+        word count. After calling :meth:`~gensim.models.word2vec.Word2Vec.build_vocab` on the same
+        corpus, use `total_examples=model.corpus_count` for an iterable or
+        `total_words=model.corpus_total_words` for a file.
 
         Warnings
         --------
@@ -996,10 +996,10 @@ class Word2Vec(utils.SaveLoad):
             Path to a corpus file in :class:`~gensim.models.word2vec.LineSentence` format.
             You may use this argument instead of `sentences` to get performance boost. Only one of `sentences` or
             `corpus_file` arguments need to be passed (not both of them).
-        total_examples : int
-            Count of sentences.
-        total_words : int
-            Count of raw words in sentences.
+        total_examples : int, optional
+            Number of sentences in the corpus.
+        total_words : int, optional
+            Number of raw words in the corpus. Required with `corpus_file`.
         epochs : int
             Number of iterations (epochs) over the corpus.
         start_alpha : float, optional
