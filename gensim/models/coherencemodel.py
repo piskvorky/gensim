@@ -122,6 +122,17 @@ class CoherenceModel(interfaces.TransformationABC):
         >>> cm = CoherenceModel(topics=topics, corpus=common_corpus, dictionary=common_dictionary, coherence='u_mass')
         >>> coherence = cm.get_coherence()  # get coherence value
 
+    For sliding-window measures, you can read the reference texts from disk. Here each line
+    of the sample file contains the whitespace-separated tokens of a document.
+
+    .. sourcecode:: pycon
+
+        >>> from gensim.models.word2vec import LineSentence
+        >>> from gensim.test.utils import datapath
+        >>> texts = LineSentence(datapath('testcorpus.txt'))
+        >>> cm = CoherenceModel(topics=topics, dictionary=common_dictionary, texts=texts, coherence='c_v', processes=1)
+        >>> coherence = cm.get_coherence()
+
     """
     def __init__(self, model=None, topics=None, texts=None, corpus=None, dictionary=None,
                  window_size=None, keyed_vectors=None, coherence='c_v', topn=20, processes=-1):
@@ -136,11 +147,14 @@ class CoherenceModel(interfaces.TransformationABC):
             Use `topics` parameter to plug in an as yet unsupported model.
         topics : list of list of str, optional
             List of tokenized topics, if this is preferred over model - dictionary should be provided.
-        texts : list of list of str, optional
-            Tokenized texts, needed for coherence models that use sliding window based (i.e. coherence=`c_something`)
-            probability estimator .
+        texts : iterable of list of str, optional
+            Reference texts, yielding one tokenized document at a time. For 'c_v', 'c_uci' and 'c_npmi',
+            token order is used to count co-occurrences within sliding windows. The documents can be
+            streamed from disk. Use an iterable that can be read multiple times when training 'c_w2v'.
         corpus : iterable of list of (int, number), optional
-            Corpus in BoW format.
+            Reference corpus in bag-of-words format for 'u_mass'. To stream a large corpus with
+            'u_mass', supply a re-iterable corpus here. Passing only `texts` to 'u_mass' builds a list
+            of bag-of-words documents.
         dictionary : :class:`~gensim.corpora.dictionary.Dictionary`, optional
             Gensim dictionary mapping of id word to create corpus.
             If `model.id2word` is present, this is not needed. If both are provided, passed `dictionary` will be used.
@@ -148,11 +162,13 @@ class CoherenceModel(interfaces.TransformationABC):
             Is the size of the window to be used for coherence measures using boolean sliding window as their
             probability estimator. For 'u_mass' this doesn't matter.
             If None - the default window sizes are used which are: 'c_v' - 110, 'c_uci' - 10, 'c_npmi' - 10.
-        coherence : {'u_mass', 'c_v', 'c_uci', 'c_npmi'}, optional
-            Coherence measure to be used.
-            Fastest method - 'u_mass', 'c_uci' also known as `c_pmi`.
-            For 'u_mass' corpus should be provided, if texts is provided, it will be converted to corpus
-            using the dictionary. For 'c_v', 'c_uci' and 'c_npmi' `texts` should be provided (`corpus` isn't needed)
+        keyed_vectors : :class:`~gensim.models.keyedvectors.KeyedVectors`, optional
+            Pre-trained word vectors for 'c_w2v', for example `model.wv` from a trained Word2Vec model.
+            When omitted, 'c_w2v' trains word vectors on `texts`.
+        coherence : {'u_mass', 'c_v', 'c_uci', 'c_npmi', 'c_w2v'}, optional
+            Coherence measure to use. Supply `corpus` or `texts` for 'u_mass' (the fastest measure),
+            `texts` for 'c_v', 'c_uci' (also known as 'c_pmi') and 'c_npmi', and
+            `keyed_vectors` or `texts` for 'c_w2v'.
         topn : int, optional
             Integer corresponding to the number of top words to be extracted from each topic.
         processes : int, optional
