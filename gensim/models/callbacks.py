@@ -300,7 +300,7 @@ class PerplexityMetric(Metric):
         super(PerplexityMetric, self).set_parameters(**kwargs)
         corpus_words = sum(cnt for document in self.corpus for _, cnt in document)
         perwordbound = self.model.bound(self.corpus) / corpus_words
-        return np.exp2(-perwordbound)
+        return np.exp(-perwordbound)
 
 
 class DiffMetric(Metric):
