@@ -374,7 +374,7 @@ training parameters much for now, we'll revisit them later.
     import gensim.models
 
     sentences = MyCorpus()
-    model = gensim.models.Word2Vec(sentences=sentences)
+    model = gensim.models.Word2Vec(corpus_iterable=sentences)
 
 
 

@@ -40,14 +40,14 @@ Initialize a model with e.g.:
     >>> from gensim.test.utils import common_texts
     >>> from gensim.models import Word2Vec
     >>>
-    >>> model = Word2Vec(sentences=common_texts, vector_size=100, window=5, min_count=1, workers=4)
+    >>> model = Word2Vec(corpus_iterable=common_texts, vector_size=100, window=5, min_count=1, workers=4)
     >>> model.save("word2vec.model")
 
 
-**The training is streamed, so ``sentences`` can be an iterable**, reading input data
+**The training is streamed, so ``corpus_iterable`` can read input data**
 from the disk or network on-the-fly, without loading your entire corpus into RAM.
 
-Note the ``sentences`` iterable must be *restartable* (not just a generator), to allow the algorithm
+The corpus iterable must be *restartable* to allow the algorithm
 to stream over your dataset multiple times. For some examples of streamed iterables,
 see :class:`~gensim.models.word2vec.BrownCorpus`,
 :class:`~gensim.models.word2vec.Text8Corpus` or :class:`~gensim.models.word2vec.LineSentence`.
@@ -191,6 +191,7 @@ from types import GeneratorType
 import threading
 import itertools
 import copy
+import warnings
 from queue import Queue, Empty
 
 from numpy import float32 as REAL
@@ -238,13 +239,22 @@ except ImportError:
         raise RuntimeError("Training with corpus_file argument is not supported")
 
 
+def _resolve_corpus_iterable(corpus_iterable, sentences):
+    if sentences is None:
+        return corpus_iterable
+    if corpus_iterable is not None:
+        raise TypeError("Specify only one of 'corpus_iterable' and its alias 'sentences'.")
+    warnings.warn("The 'sentences' keyword is deprecated. Use 'corpus_iterable'.", DeprecationWarning, stacklevel=3)
+    return sentences
+
+
 class Word2Vec(utils.SaveLoad):
     def __init__(
-            self, sentences=None, corpus_file=None, vector_size=100, alpha=0.025, window=5, min_count=5,
+            self, corpus_iterable=None, corpus_file=None, vector_size=100, alpha=0.025, window=5, min_count=5,
             max_vocab_size=None, sample=1e-3, seed=1, workers=3, min_alpha=0.0001,
             sg=0, hs=0, negative=5, ns_exponent=0.75, cbow_mean=1, hashfxn=hash, epochs=5, null_word=0,
             trim_rule=None, sorted_vocab=1, batch_words=MAX_WORDS_IN_BATCH, compute_loss=False, callbacks=(),
-            comment=None, max_final_vocab=None, shrink_windows=True,
+            comment=None, max_final_vocab=None, shrink_windows=True, *, sentences=None,
         ):
         """Train, use and evaluate neural networks described in https://code.google.com/p/word2vec/.
 
@@ -261,18 +271,18 @@ class Word2Vec(utils.SaveLoad):
 
         Parameters
         ----------
-        sentences : iterable of iterables, optional
-            The `sentences` iterable can be simply a list of lists of tokens, but for larger corpora,
+        corpus_iterable : iterable of iterables, optional
+            The corpus iterable can be simply a list of lists of tokens, but for larger corpora,
             consider an iterable that streams the sentences directly from disk/network.
             See :class:`~gensim.models.word2vec.BrownCorpus`, :class:`~gensim.models.word2vec.Text8Corpus`
             or :class:`~gensim.models.word2vec.LineSentence` in :mod:`~gensim.models.word2vec` module for such examples.
             See also the `tutorial on data streaming in Python
             <https://rare-technologies.com/data-streaming-in-python-generators-iterators-iterables/>`_.
-            If you don't supply `sentences`, the model is left uninitialized -- use if you plan to initialize it
-            in some other way.
+        sentences : iterable of iterables, optional
+            Deprecated keyword alias for `corpus_iterable`.
         corpus_file : str, optional
             Path to a corpus file in :class:`~gensim.models.word2vec.LineSentence` format.
-            You may use this argument instead of `sentences` to get performance boost. Only one of `sentences` or
+            You may use this argument for faster training from a file. Only one of `corpus_iterable` or
             `corpus_file` arguments need to be passed (or none of them, in that case, the model is left uninitialized).
         vector_size : int, optional
             Dimensionality of the word vectors.
@@ -373,7 +383,7 @@ class Word2Vec(utils.SaveLoad):
             directly to query those embeddings in various ways. See the module level docstring for examples.
 
         """
-        corpus_iterable = sentences
+        corpus_iterable = _resolve_corpus_iterable(corpus_iterable, sentences)
 
         self.vector_size = int(vector_size)
         self.workers = int(workers)
@@ -461,10 +471,10 @@ class Word2Vec(utils.SaveLoad):
             or :class:`~gensim.models.word2vec.LineSentence` module for such examples.
         corpus_file : str, optional
             Path to a corpus file in :class:`~gensim.models.word2vec.LineSentence` format.
-            You may use this argument instead of `sentences` to get performance boost. Only one of `sentences` or
+            You may use this argument for faster training from a file. Only one of `corpus_iterable` or
             `corpus_file` arguments need to be passed (not both of them).
         update : bool
-            If true, the new words in `sentences` will be added to model's vocab.
+            If true, new words in the corpus will be added to the model's vocabulary.
         progress_per : int, optional
             Indicates how many words to process before showing/updating the progress.
         keep_raw_vocab : bool, optional
@@ -973,7 +983,7 @@ class Word2Vec(utils.SaveLoad):
         -----
         To support linear learning-rate decay from (initial) `alpha` to `min_alpha`, and accurate
         progress-percentage logging, either `total_examples` (count of sentences) or `total_words` (count of
-        raw words in sentences) **MUST** be provided. If `sentences` is the same corpus
+        raw words in sentences) **MUST** be provided. If the training corpus is the same corpus
         that was provided to :meth:`~gensim.models.word2vec.Word2Vec.build_vocab` earlier,
         you can simply use `total_examples=self.corpus_count`.
 
@@ -994,7 +1004,7 @@ class Word2Vec(utils.SaveLoad):
             <https://rare-technologies.com/data-streaming-in-python-generators-iterators-iterables/>`_.
         corpus_file : str, optional
             Path to a corpus file in :class:`~gensim.models.word2vec.LineSentence` format.
-            You may use this argument instead of `sentences` to get performance boost. Only one of `sentences` or
+            You may use this argument for faster training from a file. Only one of `corpus_iterable` or
             `corpus_file` arguments need to be passed (not both of them).
         total_examples : int
             Count of sentences.
