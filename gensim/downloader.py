@@ -277,16 +277,16 @@ def info(name=None, show_only_latest=True, name_only=False):
         else:
             raise ValueError("Incorrect model/corpus name")
 
-    if not show_only_latest:
-        return information
+    if show_only_latest:
+        information = {
+            "corpora": {name: data for (name, data) in information['corpora'].items() if data.get("latest", True)},
+            "models": {name: data for (name, data) in information['models'].items() if data.get("latest", True)},
+        }
 
     if name_only:
-        return {"corpora": list(information['corpora'].keys()), "models": list(information['models'])}
+        return {"corpora": list(information['corpora'].keys()), "models": list(information['models'].keys())}
 
-    return {
-        "corpora": {name: data for (name, data) in information['corpora'].items() if data.get("latest", True)},
-        "models": {name: data for (name, data) in information['models'].items() if data.get("latest", True)}
-    }
+    return information
 
 
 def _get_checksum(name, part=None):
