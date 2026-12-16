@@ -269,6 +269,17 @@ class UnitvecTestCase(unittest.TestCase):
 
 
 class TestSparse2Corpus(unittest.TestCase):
+    def test_duplicate_coordinates(self):
+        for columns in (True, False):
+            with self.subTest(documents_columns=columns):
+                matrix = csc_matrix(([1, 1, 3], [0, 0, 1], [0, 3]), shape=(2, 1))
+                source = matrix if columns else matrix.T
+                corpus = matutils.Sparse2Corpus(source, documents_columns=columns)
+                self.assertEqual(corpus[0], [(0, 2), (1, 3)])
+                assert_array_equal(matutils.corpus2dense(corpus, num_terms=2), matrix.toarray())
+                assert_array_equal(source.data, [1, 1, 3])
+                assert_array_equal(source.indices, [0, 0, 1])
+
     def setUp(self):
         self.orig_array = np.array([[1, 2, 3], [4, 5, 6], [7, 8, 9]])
         self.s2c = matutils.Sparse2Corpus(csc_matrix(self.orig_array))
