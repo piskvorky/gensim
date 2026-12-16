@@ -584,6 +584,10 @@ class Sparse2Corpus:
             self.sparse = sparse.tocsc()
         else:
             self.sparse = sparse.tocsr().T  # make sure shape[1]=number of docs (needed in len())
+        if not self.sparse.has_canonical_format:
+            # sum_duplicates mutates the compressed arrays, which may alias the input.
+            self.sparse = self.sparse.copy()
+            self.sparse.sum_duplicates()
 
     def __iter__(self):
         """
