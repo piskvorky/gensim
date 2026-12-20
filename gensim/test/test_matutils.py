@@ -306,6 +306,68 @@ class TestSparse2Corpus(unittest.TestCase):
         assert_array_equal(self.s2c[...].sparse.toarray(), self.orig_array)
 
 
+class TestMatutilsDistanceAndArgsort(unittest.TestCase):
+    def test_convert_vec_bow_infers_max_feature_id(self):
+        vec_1 = [(2, 0.1), (3, 0.4), (4, 0.1), (5, 0.1), (1, 0.1), (7, 0.2)]
+        vec_2 = [(1, 0.1), (3, 0.8), (4, 0.1)]
+        dense_inferred = matutils._convert_vec(vec_2, vec_1)
+        dense_explicit = matutils._convert_vec(vec_2, vec_1, num_features=8)
+        assert_array_equal(dense_inferred[0], dense_explicit[0])
+        assert_array_equal(dense_inferred[1], dense_explicit[1])
+
+        self.assertAlmostEqual(
+            matutils.kullback_leibler(vec_2, vec_1),
+            matutils.kullback_leibler(vec_2, vec_1, num_features=8),
+            places=5,
+        )
+        self.assertAlmostEqual(
+            matutils.jensen_shannon(vec_2, vec_1),
+            matutils.jensen_shannon(vec_2, vec_1, num_features=8),
+            places=5,
+        )
+
+        # Empty BoW vectors remain length-0 arrays
+        empty_1, empty_2 = matutils._convert_vec([], [])
+        self.assertEqual(len(empty_1), 0)
+        self.assertEqual(len(empty_2), 0)
+
+    def test_convert_vec_preserves_1d_single_element_and_unwraps_2d_row(self):
+        d1, d2 = matutils._convert_vec(np.array([1.0]), np.array([1.0]))
+        self.assertEqual(np.ndim(d1), 1)
+        self.assertEqual(np.ndim(d2), 1)
+        assert_array_equal(d1, np.array([1.0]))
+        assert_array_equal(d2, np.array([1.0]))
+        self.assertAlmostEqual(matutils.kullback_leibler(np.array([1.0]), np.array([1.0])), 0.0)
+        self.assertAlmostEqual(matutils.jensen_shannon(np.array([1.0]), np.array([1.0])), 0.0)
+
+        row1, row2 = matutils._convert_vec(
+            np.array([[0.5, 0.25, 0.25]]), np.array([[0.25, 0.5, 0.25]])
+        )
+        assert_array_equal(row1, np.array([0.5, 0.25, 0.25]))
+        assert_array_equal(row2, np.array([0.25, 0.5, 0.25]))
+
+    def test_jensen_shannon_python_lists(self):
+        vec_1 = [0.6, 0.1, 0.1, 0.2]
+        vec_2 = [0.2, 0.2, 0.1, 0.5]
+        expected = matutils.jensen_shannon(np.array(vec_1), np.array(vec_2))
+        result = matutils.jensen_shannon(vec_1, vec_2)
+        self.assertAlmostEqual(result, expected, places=6)
+
+    def test_argsort_reverse_unsigned_signed_min_and_bool(self):
+        for dtype in (np.uint8, np.uint16, np.uint32, np.uint64):
+            arr = np.array([0, 5, 2, 10], dtype=dtype)
+            assert_array_equal(matutils.argsort(arr, reverse=True), [3, 1, 2, 0])
+            assert_array_equal(matutils.argsort(arr, topn=2, reverse=True), [3, 1])
+
+        arr_int8 = np.array([-128, 0, 127, -1], dtype=np.int8)
+        assert_array_equal(matutils.argsort(arr_int8, reverse=True), [2, 1, 3, 0])
+        assert_array_equal(matutils.argsort(arr_int8, topn=2, reverse=True), [2, 1])
+
+        arr_bool = np.array([False, True, False, True], dtype=np.bool_)
+        assert_array_equal(matutils.argsort(arr_bool, reverse=True), [1, 3, 0, 2])
+        assert_array_equal(matutils.argsort(arr_bool, topn=2, reverse=True), [1, 3])
+
+
 if __name__ == '__main__':
     logging.basicConfig(format='%(asctime)s : %(levelname)s : %(message)s', level=logging.DEBUG)
     unittest.main()

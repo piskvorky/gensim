@@ -74,7 +74,10 @@ def argsort(x, topn=None, reverse=False):
     if topn <= 0:
         return []
     if reverse:
-        x = -x
+        if np.issubdtype(x.dtype, np.integer) or x.dtype == np.bool_:
+            x = np.invert(x)
+        else:
+            x = -x
     if topn >= x.size or not hasattr(np, 'argpartition'):
         return np.argsort(x)[:topn]
     # np >= 1.8 has a fast partial argsort, use that!
@@ -861,16 +864,17 @@ def _convert_vec(vec1, vec2, num_features=None):
             dense2 = sparse2full(vec2, num_features)
             return dense1, dense2
         else:
-            max_len = max(len(vec1), len(vec2))
+            max_id = max((int(id_) for vec in (vec1, vec2) for id_, _ in vec), default=-1)
+            max_len = max_id + 1
             dense1 = sparse2full(vec1, max_len)
             dense2 = sparse2full(vec2, max_len)
             return dense1, dense2
     else:
         # this conversion is made because if it is not in bow format, it might be a list within a list after conversion
         # the scipy implementation of Kullback fails in such a case so we pick up only the nested list.
-        if len(vec1) == 1:
+        if len(vec1) == 1 and isinstance(vec1[0], (list, tuple, np.ndarray)):
             vec1 = vec1[0]
-        if len(vec2) == 1:
+        if len(vec2) == 1 and isinstance(vec2[0], (list, tuple, np.ndarray)):
             vec2 = vec2[0]
         return vec1, vec2
 
@@ -921,6 +925,7 @@ def jensen_shannon(vec1, vec2, num_features=None):
 
     """
     vec1, vec2 = _convert_vec(vec1, vec2, num_features=num_features)
+    vec1, vec2 = np.asarray(vec1), np.asarray(vec2)
     avg_vec = 0.5 * (vec1 + vec2)
     return 0.5 * (entropy(vec1, avg_vec) + entropy(vec2, avg_vec))
 
