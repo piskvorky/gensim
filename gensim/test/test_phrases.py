@@ -12,7 +12,7 @@ import unittest
 
 import numpy as np
 
-from gensim.models.phrases import Phrases, FrozenPhrases, _PhrasesTransformation
+from gensim.models.phrases import Phrases, FrozenPhrases, _PhrasesTransformation, ENGLISH_CONNECTOR_WORDS
 from gensim.models.phrases import original_scorer
 from gensim.test.utils import common_texts, temporary_file, datapath
 
@@ -572,6 +572,129 @@ class TestFrozenPhrasesModelCompatibility(unittest.TestCase):
 
         self.assertEqual(phrases[test_sentences], ['trees', 'graph_minors'])
         self.assertEqual(phraser[test_sentences], ['trees', 'graph_minors'])
+
+
+class TestHigherOrderPhrasesExport(unittest.TestCase):
+
+    def test_freeze_trigram_with_and_without_connector_words(self):
+        """Regression test for issue #3326: freezing trigram Phrases models."""
+        articles = [
+            'high risk of default raises concern at the central bank of brazil',
+            'high school students demand raises in pay outside the central bank of brazil',
+            'concern about rising prices reducing investment',
+            'the school is at high risk',
+            'simple noconnector trigram',
+            'simple noconnector trigram',
+        ]
+        articles = [a.split(' ') for a in articles]
+
+        bigram = Phrases(articles, min_count=1, threshold=1, connector_words=ENGLISH_CONNECTOR_WORDS)
+        bigram_articles = [bigram[a] for a in articles]
+        trigram = Phrases(bigram_articles, min_count=1, threshold=1, connector_words=ENGLISH_CONNECTOR_WORDS)
+        trigram_articles = [trigram[a] for a in bigram_articles]
+
+        exported = trigram.export_phrases()
+        found = trigram.find_phrases(bigram_articles)
+        self.assertIn('central_bank_of_brazil', exported)
+        self.assertIn('simple_noconnector_trigram', exported)
+        self.assertAlmostEqual(exported['central_bank_of_brazil'], found['central_bank_of_brazil'])
+        self.assertAlmostEqual(exported['simple_noconnector_trigram'], found['simple_noconnector_trigram'])
+
+        bigram_f = bigram.freeze()
+        trigram_f = trigram.freeze()
+        self.assertEqual([bigram_f[a] for a in articles], bigram_articles)
+        self.assertEqual([trigram_f[a] for a in bigram_articles], trigram_articles)
+
+        with temporary_file("trigram_frozen.pkl") as fpath:
+            trigram_f.save(fpath)
+            trigram_f_loaded = FrozenPhrases.load(fpath)
+            self.assertEqual([trigram_f_loaded[a] for a in bigram_articles], trigram_articles)
+
+    def test_stacked_frozen_phrases_npmi(self):
+        """Regression test for issue #3380: stacking FrozenPhrases with npmi scoring."""
+        sentences = [
+            "everyone was excited about williams v raducanu".split(),
+            "they were excited to see who wins williams v raducanu".split(),
+            "did you get a chance to watch williams v raducanu".split(),
+            "i got an apple watch yesterday so that i don't miss williams v raducanu".split(),
+            "where did you catch williams v raducanu".split(),
+            "we thought williams v raducanu was brilliant".split(),
+        ]
+        bigrams = Phrases(
+            sentences, min_count=1, threshold=0.5, scoring='npmi', connector_words=ENGLISH_CONNECTOR_WORDS
+        )
+        biphraser = FrozenPhrases(bigrams)
+        trigrams = Phrases(
+            biphraser[sentences], min_count=1, threshold=0.25, scoring='npmi', connector_words=ENGLISH_CONNECTOR_WORDS
+        )
+        triphraser = FrozenPhrases(trigrams)
+
+        self.assertIn('williams_v_raducanu', trigrams.export_phrases())
+        self.assertEqual(
+            [triphraser[biphraser[s]] for s in sentences],
+            [trigrams[bigrams[s]] for s in sentences],
+        )
+
+    def test_trigram_export_score_matches_find_phrases_and_rejects_non_connector(self):
+        """Verify trigram scores match find_phrases and non-connector interiors are rejected."""
+        bigram = Phrases(PhrasesData.sentences, min_count=1, threshold=1, delimiter=' ')
+        bigram_sentences = list(bigram[PhrasesData.sentences])
+        trigram = Phrases(bigram_sentences, min_count=1, threshold=1, delimiter=' ')
+
+        exported = trigram.export_phrases()
+        found = trigram.find_phrases(bigram_sentences)
+        self.assertIn('graph minors survey', exported)
+        self.assertAlmostEqual(exported['graph minors survey'], found['graph minors survey'])
+
+        # Literal token containing delimiter whose middle part is not a connector word
+        # and whose sub-phrases are not in vocab must not be exported.
+        sentences = [
+            ['alpha_mid_beta', 'x'],
+            ['alpha_mid_beta', 'x'],
+            ['alpha', 'y'],
+            ['beta', 'z'],
+        ]
+        phrases = Phrases(sentences, min_count=1, threshold=0.1, delimiter='_')
+        self.assertNotIn('alpha_mid_beta', phrases.export_phrases())
+
+    def test_fourgram_and_delimiter_in_connector_word(self):
+        """Verify 4-grams (with/without connectors) and connector words containing the delimiter."""
+        sentences = [
+            ['new', 'york', 'times', 'square'],
+            ['new', 'york', 'times', 'square'],
+            ['new', 'york', 'and', 'los', 'angeles'],
+            ['new', 'york', 'and', 'los', 'angeles'],
+            ['new', 'york', 'x'],
+            ['times', 'square', 'y'],
+            ['los', 'angeles', 'z'],
+        ]
+        bigram = Phrases(sentences, min_count=1, threshold=1, connector_words=ENGLISH_CONNECTOR_WORDS)
+        bigram_sentences = [bigram[s] for s in sentences]
+        trigram = Phrases(bigram_sentences, min_count=1, threshold=0.5, connector_words=ENGLISH_CONNECTOR_WORDS)
+        trigram_f = trigram.freeze()
+
+        exported = trigram.export_phrases()
+        found = trigram.find_phrases(bigram_sentences)
+        self.assertIn('new_york_times_square', exported)
+        self.assertIn('new_york_and_los_angeles', exported)
+        self.assertAlmostEqual(exported['new_york_times_square'], found['new_york_times_square'])
+        self.assertAlmostEqual(exported['new_york_and_los_angeles'], found['new_york_and_los_angeles'])
+        self.assertEqual([trigram_f[s] for s in bigram_sentences], [trigram[s] for s in bigram_sentences])
+
+        # Connector word containing the delimiter
+        delim_sentences = [
+            ['bank', 'of_the', 'west'],
+            ['bank', 'of_the', 'west'],
+            ['bank', 'a'],
+            ['west', 'b'],
+        ]
+        delim_phrases = Phrases(delim_sentences, min_count=1, threshold=0.5, delimiter='_', connector_words={'of_the'})
+        delim_frozen = delim_phrases.freeze()
+        delim_exported = delim_phrases.export_phrases()
+        delim_found = delim_phrases.find_phrases(delim_sentences)
+        self.assertIn('bank_of_the_west', delim_exported)
+        self.assertAlmostEqual(delim_exported['bank_of_the_west'], delim_found['bank_of_the_west'])
+        self.assertEqual([delim_frozen[s] for s in delim_sentences], [delim_phrases[s] for s in delim_sentences])
 
 
 if __name__ == '__main__':

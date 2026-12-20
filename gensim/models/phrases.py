@@ -203,6 +203,33 @@ def _is_single(obj):
     return False, obj
 
 
+def _iter_connector_spans(parts, start, connector_words, delimiter, has_delim_connector):
+    """Yield ``(end_idx, in_between)`` pairs with ``start <= end_idx < len(parts)``
+    where ``in_between`` is a sequence of tokens from ``connector_words`` joining to
+    ``parts[start:end_idx]``.
+    """
+    n = len(parts)
+    if not has_delim_connector:
+        yield start, []
+        for j in range(start + 1, n):
+            if parts[j - 1] not in connector_words:
+                break
+            yield j, parts[start:j]
+        return
+
+    reachable = [None] * n
+    reachable[start] = []
+    for k in range(start, n):
+        if reachable[k] is None:
+            continue
+        yield k, reachable[k]
+        for m in range(k + 1, n):
+            if reachable[m] is None:
+                cand = delimiter.join(parts[k:m])
+                if cand in connector_words:
+                    reachable[m] = reachable[k] + [cand]
+
+
 class _PhrasesTransformation(interfaces.TransformationABC):
     """
     Abstract base class for :class:`~gensim.models.phrases.Phrases` and
@@ -716,13 +743,37 @@ class Phrases(_PhrasesTransformation):
 
         """
         result, source_vocab = {}, self.vocab
+        delimiter, connector_words = self.delimiter, self.connector_words
+        has_delim_connector = any(delimiter in w for w in connector_words) if delimiter else False
         for token in source_vocab:
-            unigrams = token.split(self.delimiter)
-            if len(unigrams) < 2:
+            if delimiter not in token:
                 continue  # no phrases here
-            phrase, score = self.score_candidate(unigrams[0], unigrams[-1], unigrams[1:-1])
-            if score is not None:
-                result[phrase] = score
+            parts = token.split(delimiter)
+            n = len(parts)
+            if n == 2:
+                word_a, word_b = parts
+                if word_a not in connector_words and word_b not in connector_words:
+                    phrase, score = self.score_candidate(word_a, word_b, [])
+                    if score is not None:
+                        result[phrase] = score
+                continue
+
+            best_score = None
+            for i in range(1, n):
+                word_a = delimiter.join(parts[:i])
+                if word_a not in source_vocab or word_a in connector_words:
+                    continue
+                for j, in_between in _iter_connector_spans(
+                    parts, i, connector_words, delimiter, has_delim_connector
+                ):
+                    word_b = delimiter.join(parts[j:])
+                    if word_b not in source_vocab or word_b in connector_words:
+                        continue
+                    _, score = self.score_candidate(word_a, word_b, in_between)
+                    if score is not None and (best_score is None or score > best_score):
+                        best_score = score
+            if best_score is not None:
+                result[token] = best_score
         return result
 
 
