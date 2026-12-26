@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from gensim import utils
+from gensim.models.callbacks import CallbackAny2Vec
 from gensim.models.word2vec import LineSentence
 from gensim.models.fasttext import FastText as FT_gensim, FastTextKeyedVectors, _unpack
 from gensim.models.keyedvectors import KeyedVectors
@@ -162,6 +163,41 @@ class TestFastTextModel(unittest.TestCase):
         loaded_wv = FastTextKeyedVectors.load(tmpf)
         self.assertTrue(np.allclose(wv.vectors_ngrams, loaded_wv.vectors_ngrams))
         self.assertEqual(len(wv), len(loaded_wv))
+
+    def test_mmap_vectors(self):
+        model = train_gensim()
+        for obj in (model, model.wv):
+            with self.subTest(model_type=type(obj)):
+                path = get_tmpfile('fasttext.model')
+                obj.save(path, sep_limit=0)
+                loaded = type(obj).load(path, mmap='r')
+                wv = loaded.wv if isinstance(loaded, FT_gensim) else loaded
+                # A copy of a memmap can still be a memmap without a backing file.
+                self.assertIsInstance(wv.vectors, np.memmap)
+                self.assertIsNotNone(wv.vectors.filename)
+                self.assertFalse(wv.vectors.flags.writeable)
+                np.testing.assert_array_equal(wv.vectors, model.wv.vectors)
+
+    def test_save_without_vectors(self):
+        model = train_gensim()
+        path = get_tmpfile('fasttext.model')
+        model.save(path, sep_limit=0, ignore=['vectors'])
+        self.assertFalse(os.path.exists(path + '.wv.vectors.npy'))
+        loaded = FT_gensim.load(path)
+        np.testing.assert_array_equal(loaded.wv.vectors, model.wv.vectors)
+
+    def test_epoch_checkpoint_vectors(self):
+        path = get_tmpfile('fasttext.model')
+
+        class SaveEpoch(CallbackAny2Vec):
+            def on_epoch_end(self, model):
+                model.save(path)
+
+        model = FT_gensim(vector_size=12, min_count=1, bucket=100, workers=1, sample=0)
+        model.build_vocab(sentences)
+        model.train(sentences, total_examples=len(sentences), epochs=1, callbacks=[SaveEpoch()])
+        loaded = FT_gensim.load(path)
+        np.testing.assert_array_equal(loaded.wv.vectors, model.wv.vectors)
 
     def test_persistence_fromfile(self):
         with temporary_file('gensim_fasttext1.tst') as corpus_file:
@@ -1444,6 +1480,13 @@ def _read_fb(fin):
 
 class ZeroBucketTest(unittest.TestCase):
     """Test FastText with no buckets / no-ngrams: essentially FastText-as-Word2Vec."""
+    def test_mmap_vectors(self):
+        model = train_gensim(bucket=0)
+        path = get_tmpfile('fasttext.model')
+        model.save(path, sep_limit=0)
+        loaded = FT_gensim.load(path, mmap='r')
+        self.assertIs(loaded.wv.vectors, loaded.wv.vectors_vocab)
+
     def test_in_vocab(self):
         model = train_gensim(bucket=0)
         self.assertIsNotNone(model.wv['anarchist'])
