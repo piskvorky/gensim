@@ -2054,7 +2054,7 @@ def save_as_line_sentence(corpus, filename):
     corpus : iterable of iterables of strings
 
     """
-    with open(filename, mode='wb', encoding='utf8') as fout:
+    with open(filename, mode='w', encoding='utf8') as fout:
         for sentence in corpus:
             line = any2unicode(' '.join(sentence) + '\n')
             fout.write(line)
