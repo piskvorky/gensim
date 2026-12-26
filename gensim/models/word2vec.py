@@ -643,12 +643,14 @@ class Word2Vec(utils.SaveLoad):
                 self.min_count = min_count
                 self.sample = sample
                 self.wv.key_to_index = {}
+                self.wv._warned_about_spaces = False
 
             for word, v in self.raw_vocab.items():
                 if keep_vocab_item(word, v, self.effective_min_count, trim_rule=trim_rule):
                     retain_words.append(word)
                     retain_total += v
                     if not dry_run:
+                        self.wv._warn_on_key_with_space(word)
                         self.wv.key_to_index[word] = len(self.wv.index_to_key)
                         self.wv.index_to_key.append(word)
                 else:
@@ -693,6 +695,7 @@ class Word2Vec(utils.SaveLoad):
                         new_words.append(word)
                         new_total += v
                         if not dry_run:
+                            self.wv._warn_on_key_with_space(word)
                             self.wv.key_to_index[word] = len(self.wv.index_to_key)
                             self.wv.index_to_key.append(word)
                 else:

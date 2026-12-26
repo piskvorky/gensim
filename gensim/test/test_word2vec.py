@@ -1006,6 +1006,17 @@ class TestWord2VecModel(unittest.TestCase):
         loaded_model.build_vocab(lee_corpus_list, update=True)
         loaded_model.train(lee_corpus_list, total_examples=model.corpus_count, epochs=model.epochs)
 
+    def test_build_vocab_warns_on_spaces(self):
+        model = word2vec.Word2Vec(min_count=1, sorted_vocab=0)
+        model.build_vocab([['hello']])
+        for update in (True, False):
+            with self.subTest(update=update):
+                with self.assertLogs('gensim.models.keyedvectors', level='WARNING') as logs:
+                    model.build_vocab([['hello', 'my name', 'is Ivan']], update=update)
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn('my name', logs.output[0])
+                self.assertIn('is Ivan', model.wv)
+
     @log_capture()
     def test_build_vocab_warning(self, loglines):
         """Test if warning is raised on non-ideal input to a word2vec model"""

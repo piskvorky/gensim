@@ -337,6 +337,52 @@ class TestKeyedVectors(unittest.TestCase):
         self.assertTrue(np.array_equal(
             model.get_vector(u'どういたしまして'), np.array([.1, .2, .3], dtype=np.float32)))
 
+    def test_warn_on_keys_with_spaces(self):
+        for preallocate in (False, True):
+            with self.subTest(preallocate=preallocate):
+                kv = KeyedVectors(1, count=3 if preallocate else 0)
+                keys = ['hello', 'my name', 'is Ivan']
+                with self.assertLogs('gensim.models.keyedvectors', level='WARNING') as logs:
+                    if preallocate:
+                        for key in keys:
+                            kv.add_vector(key, [1.0])
+                    else:
+                        kv.add_vectors(keys, [[1.0]] * len(keys))
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn('my name', logs.output[0])
+                self.assertIn('word2vec', logs.output[0])
+                self.assertEqual(kv.index_to_key, keys)
+
+    def test_save_word2vec_format_warns_on_spaces(self):
+        kv = KeyedVectors(1)
+        kv.add_vectors(['my name', 'is Ivan'], [[1.0], [2.0]])
+        kv.set_vecattr('my name', 'count', 2)
+        kv.set_vecattr('is Ivan', 'count', 1)
+        for binary in (False, True):
+            with gensim.test.utils.temporary_file('vectors') as path:
+                with self.assertLogs('gensim.models.keyedvectors', level='WARNING') as logs:
+                    kv.save_word2vec_format(path, binary=binary)
+                self.assertEqual(len(logs.records), 1)
+                self.assertIn('my name', logs.output[0])
+                self.assertIn('save()', logs.output[0])
+                with open(path, 'rb') as fin:
+                    expected = b'2 1\nmy name 1.0\nis Ivan 2.0\n'
+                    if binary:
+                        expected = b'2 1\nmy name ' + kv['my name'].tobytes() + b'is Ivan ' + kv['is Ivan'].tobytes()
+                    self.assertEqual(fin.read(), expected)
+
+    def test_save_word2vec_format_warns_on_space_in_prefix(self):
+        with self.assertLogs('gensim.models.keyedvectors', level='INFO') as logs:
+            kv = KeyedVectors(1)
+            kv.add_vectors(['token'], [[1.0]])
+            kv.set_vecattr('token', 'count', 1)
+            with gensim.test.utils.temporary_file('vectors') as path:
+                kv.save_word2vec_format(path)
+                kv.save_word2vec_format(path, prefix='my ')
+        warnings = [record.getMessage() for record in logs.records if record.levelno == logging.WARNING]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('my token', warnings[0])
+
     def test_save_reload(self):
         randkv = KeyedVectors(vector_size=100)
         count = 20

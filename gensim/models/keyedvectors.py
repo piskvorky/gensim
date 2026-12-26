@@ -523,6 +523,15 @@ class KeyedVectors(utils.SaveLoad):
             mean = matutils.unitvec(mean).astype(REAL)
         return mean
 
+    def _warn_on_key_with_space(self, key):
+        """Warn once per vocabulary about keys that cannot round-trip through word2vec format."""
+        if isinstance(key, str) and ' ' in key and not getattr(self, '_warned_about_spaces', False):
+            logger.warning(
+                "key %r contains a space and cannot be reloaded reliably from word2vec format. "
+                "Use save() and load() to preserve keys with spaces.", key,
+            )
+            self._warned_about_spaces = True
+
     def add_vector(self, key, vector):
         """Add one new vector at the given key, into existing slot if available.
 
@@ -557,6 +566,7 @@ class KeyedVectors(utils.SaveLoad):
             self.next_index = target_index + 1
         else:
             # can add to existing slot
+            self._warn_on_key_with_space(key)
             self.index_to_key[target_index] = key
             self.key_to_index[key] = target_index
             self.vectors[target_index] = vector
@@ -598,6 +608,7 @@ class KeyedVectors(utils.SaveLoad):
         # add new entities to the vocab
         for idx in np.nonzero(~in_vocab_mask)[0]:
             key = keys[idx]
+            self._warn_on_key_with_space(key)
             self.key_to_index[key] = len(self.index_to_key)
             self.index_to_key.append(key)
 
@@ -1600,6 +1611,10 @@ class KeyedVectors(utils.SaveLoad):
         """Store the input-hidden weight matrix in the same format used by the original
         C word2vec-tool, for compatibility.
 
+        Both text and binary formats use a space to separate each key from its vector.
+        If keys contain spaces, use :meth:`~gensim.models.keyedvectors.KeyedVectors.save`
+        instead to preserve them.
+
         Parameters
         ----------
         fname : str
@@ -1664,12 +1679,21 @@ class KeyedVectors(utils.SaveLoad):
         with utils.open(fname, mode) as fout:
             if write_header:
                 fout.write(f"{total_vec} {self.vector_size}\n".encode('utf8'))
+            warned_about_spaces = False
             for key in keys_to_write:
                 key_vector = self[key]
+                stored_key = f"{prefix}{key}"
+                if not warned_about_spaces and ' ' in stored_key:
+                    logger.warning(
+                        "writing key %r with a space to %s. The word2vec format uses a space as the delimiter, "
+                        "so reloading may fail or return incorrect vectors. Use save() to preserve these keys.",
+                        stored_key, fname,
+                    )
+                    warned_about_spaces = True
                 if binary:
-                    fout.write(f"{prefix}{key} ".encode('utf8') + key_vector.astype(REAL).tobytes())
+                    fout.write(f"{stored_key} ".encode('utf8') + key_vector.astype(REAL).tobytes())
                 else:
-                    fout.write(f"{prefix}{key} {' '.join(str(val) for val in key_vector)}\n".encode('utf8'))
+                    fout.write(f"{stored_key} {' '.join(str(val) for val in key_vector)}\n".encode('utf8'))
 
     @classmethod
     def load_word2vec_format(
