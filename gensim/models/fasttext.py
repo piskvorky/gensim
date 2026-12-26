@@ -500,6 +500,7 @@ class FastText(Word2Vec):
             self, corpus_file, thread_id, offset, cython_vocab, thread_private_mem, cur_epoch,
             total_examples=None, total_words=None, **kwargs,
         ):
+        self.wv._vectors_dirty = True
         work, neu1 = thread_private_mem
 
         if self.sg:
@@ -535,6 +536,7 @@ class FastText(Word2Vec):
             Tuple of (effective word count after ignoring unknown words and sentence length trimming, total word count)
 
         """
+        self.wv._vectors_dirty = True
         work, neu1 = inits
         tally = train_batch_any(self, sentences, alpha, work, neu1)
 
@@ -605,6 +607,12 @@ class FastText(Word2Vec):
         ----------
         fname : str
             Store the model to this file.
+
+        Notes
+        -----
+        Saving the composed word vectors lets :meth:`~gensim.models.fasttext.FastText.load`
+        memory-map them with ``mmap='r'`` when stored separately. For a smaller model,
+        pass ``ignore=['vectors']`` to recompute them on load instead.
 
         See Also
         --------
@@ -1067,6 +1075,11 @@ class FastTextKeyedVectors(KeyedVectors):
         fname : str
             Path to the output file.
 
+        Notes
+        -----
+        Pass ``ignore=['vectors']`` to omit the composed word vectors and recompute
+        them on load. By default, separately stored vectors can be memory-mapped.
+
         See Also
         --------
         :meth:`~gensim.models.fasttext.FastTextKeyedVectors.load`
@@ -1077,8 +1090,11 @@ class FastTextKeyedVectors(KeyedVectors):
 
     def _save_specials(self, fname, separately, sep_limit, ignore, pickle_protocol, compress, subname):
         """Arrange any special handling for the gensim.utils.SaveLoad protocol"""
-        # don't save properties that are merely calculated from others
-        ignore = set(ignore).union(['buckets_word', 'vectors', ])
+        ignore = set(ignore).union(['buckets_word'])
+        # Without ngrams, vectors and vectors_vocab share the same array. Epoch
+        # callbacks can also save before _clear_post_train refreshes the vectors.
+        if self.bucket == 0 or getattr(self, '_vectors_dirty', False):
+            ignore.add('vectors')
         return super(FastTextKeyedVectors, self)._save_specials(
             fname, separately, sep_limit, ignore, pickle_protocol, compress, subname)
 
@@ -1198,14 +1214,14 @@ class FastTextKeyedVectors(KeyedVectors):
         """
         if self.bucket == 0:
             self.vectors = self.vectors_vocab  # no ngrams influence
-            return
-
-        self.vectors = self.vectors_vocab[:].copy()
-        for i, _ in enumerate(self.index_to_key):
-            ngram_buckets = self.buckets_word[i]
-            for nh in ngram_buckets:
-                self.vectors[i] += self.vectors_ngrams[nh]
-            self.vectors[i] /= len(ngram_buckets) + 1
+        else:
+            self.vectors = self.vectors_vocab[:].copy()
+            for i, _ in enumerate(self.index_to_key):
+                ngram_buckets = self.buckets_word[i]
+                for nh in ngram_buckets:
+                    self.vectors[i] += self.vectors_ngrams[nh]
+                self.vectors[i] /= len(ngram_buckets) + 1
+        self._vectors_dirty = False
 
     def recalc_char_ngram_buckets(self):
         """
