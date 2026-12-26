@@ -63,6 +63,7 @@ import logging
 import os
 from collections import namedtuple, defaultdict
 from collections.abc import Iterable
+from itertools import chain
 from timeit import default_timer
 
 from dataclasses import dataclass
@@ -598,6 +599,9 @@ class Doc2Vec(Word2Vec):
         Subsequent calls to this function may infer different representations for the same document.
         For a more stable representation, increase the number of epochs to assert a stricter convergence.
 
+        Long documents are processed in chunks that update the same document vector within each epoch.
+        In distributed memory mode, context windows do not cross chunk boundaries.
+
         Parameters
         ----------
         doc_words : list of str
@@ -631,27 +635,31 @@ class Doc2Vec(Word2Vec):
         doctags_lockf = np.ones(1, dtype=REAL)
         doctag_indexes = [0]
         work = zeros(self.layer1_size, dtype=REAL)
-        if not self.sg:
-            neu1 = matutils.zeros_aligned(self.layer1_size, dtype=REAL)
+        if self.sg:
+            train_document = train_document_dbow
+            buffers = (work,)
+        else:
+            train_document = train_document_dm_concat if self.dm_concat else train_document_dm
+            buffers = (work, matutils.zeros_aligned(self.layer1_size, dtype=REAL))
 
         alpha_delta = (alpha - min_alpha) / max(epochs - 1, 1)
 
-        for i in range(epochs):
-            if self.sg:
-                train_document_dbow(
-                    self, doc_words, doctag_indexes, alpha, work,
+        for _ in range(epochs):
+            # The trainer stops when its buffer fills, after skipping unknown and sampled-out words.
+            # Resume from the same iterator so each remaining word gets a turn at the same alpha.
+            words = iter(doc_words)
+            chunk = words
+            while True:
+                trained = train_document(
+                    self, chunk, doctag_indexes, alpha, *buffers,
                     learn_words=False, learn_hidden=False, doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf
                 )
-            elif self.dm_concat:
-                train_document_dm_concat(
-                    self, doc_words, doctag_indexes, alpha, work, neu1,
-                    learn_words=False, learn_hidden=False, doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf
-                )
-            else:
-                train_document_dm(
-                    self, doc_words, doctag_indexes, alpha, work, neu1,
-                    learn_words=False, learn_hidden=False, doctag_vectors=doctag_vectors, doctags_lockf=doctags_lockf
-                )
+                if not trained:  # DM-concat can reject the document without consuming any words.
+                    break
+                first = next(words, None)
+                if first is None:
+                    break
+                chunk = chain((first,), words)
             alpha -= alpha_delta
 
         return doctag_vectors[0]

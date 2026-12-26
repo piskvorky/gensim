@@ -14,6 +14,7 @@ import logging
 import unittest
 import os
 from collections import namedtuple
+from unittest.mock import patch
 
 import numpy as np
 from testfixtures import log_capture
@@ -200,6 +201,26 @@ class TestDoc2VecModel(unittest.TestCase):
         doc0_inferred = loaded_model.infer_vector(list(DocsLeeCorpus())[0].words)
         sims_to_infer = loaded_model.dv.most_similar([doc0_inferred], topn=len(loaded_model.dv))
         self.assertTrue(sims_to_infer)
+
+    def test_infer_vector_long_document(self):
+        """Both the prefix and the last word after two full buffers should affect the vector."""
+        # The entire input seeds the initial vector, even if training ignores its last word.
+        def init_vector(size, seed_string):
+            return np.zeros(size, dtype=np.float32)
+
+        prefix = ['computer'] * 20000
+        for params in ({'dm': 0}, {'dm': 1}, {'dm': 1, 'dm_concat': 1}):
+            with self.subTest(**params):
+                model = doc2vec.Doc2Vec(
+                    sentences, vector_size=10, min_count=1, workers=1, sample=0,
+                    hs=1, negative=0, shrink_windows=False, **params
+                )
+                with patch.object(doc2vec, 'pseudorandom_weak_vector', init_vector):
+                    graph = model.infer_vector(prefix + ['graph'], epochs=1)
+                    human = model.infer_vector(prefix + ['human'], epochs=1)
+                    tail_only = model.infer_vector(['graph'], epochs=1)
+                self.assertGreater(np.linalg.norm(graph - human), 0)
+                self.assertGreater(np.linalg.norm(graph - tail_only), 0)
 
     def test_doc2vec_train_parameters(self):
 
