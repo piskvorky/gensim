@@ -246,7 +246,7 @@ class TestSaveAsLineSentence(unittest.TestCase):
 
         utils.save_as_line_sentence(ref_sentences, corpus_file)
 
-        with utils.open(corpus_file, 'rb', encoding='utf8') as fin:
+        with utils.open(corpus_file, 'r', encoding='utf8') as fin:
             sentences = [line.strip().split() for line in fin.read().strip().split('\n')]
             self.assertEqual(sentences, ref_sentences)
 
@@ -258,7 +258,7 @@ class TestSaveAsLineSentence(unittest.TestCase):
         ]
         utils.save_as_line_sentence(ref_sentences, corpus_file)
 
-        with utils.open(corpus_file, 'rb', encoding='utf8') as fin:
+        with utils.open(corpus_file, 'r', encoding='utf8') as fin:
             sentences = [line.strip().split() for line in fin.read().strip().split('\n')]
             self.assertEqual(sentences, ref_sentences)
 
