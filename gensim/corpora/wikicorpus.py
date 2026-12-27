@@ -387,7 +387,7 @@ def get_namespace(tag):
 _get_namespace = get_namespace
 
 
-def extract_pages(f, filter_namespaces=False, filter_articles=None):
+def extract_pages(f, filter_namespaces=False, filter_articles=None, *, skip_filtered=False):
     """Extract pages from a MediaWiki database dump.
 
     Parameters
@@ -396,6 +396,10 @@ def extract_pages(f, filter_namespaces=False, filter_articles=None):
         File-like object.
     filter_namespaces : list of str or bool
          Namespaces that will be extracted.
+    filter_articles : callable, optional
+        Predicate applied to each page before tokenization.
+    skip_filtered : bool, optional
+        Skip rejected pages instead of yielding their titles with empty text.
 
     Yields
     ------
@@ -422,11 +426,10 @@ def extract_pages(f, filter_namespaces=False, filter_articles=None):
         if elem.tag == page_tag:
             title = elem.find(title_path).text
             text = elem.find(text_path).text
-
-            if filter_namespaces:
-                ns = elem.find(ns_path).text
-                if ns not in filter_namespaces:
-                    text = None
+            filtered = False
+            if filter_namespaces and elem.find(ns_path).text not in filter_namespaces:
+                filtered = True
+                text = None
 
             if filter_articles is not None:
                 if not filter_articles(
@@ -434,10 +437,12 @@ def extract_pages(f, filter_namespaces=False, filter_articles=None):
                         text=text, page_tag=page_tag,
                         text_path=text_path, title_path=title_path,
                         ns_path=ns_path, pageid_path=pageid_path):
+                    filtered = True
                     text = None
 
-            pageid = elem.find(pageid_path).text
-            yield title, text or "", pageid  # empty page will yield None
+            if not (skip_filtered and filtered):
+                pageid = elem.find(pageid_path).text
+                yield title, text or "", pageid
 
             # Prune the element tree, as per
             # http://www.ibm.com/developerworks/xml/library/x-hiperfparse/
@@ -454,7 +459,7 @@ _extract_pages = extract_pages  # for backward compatibility
 
 def process_article(
         args, tokenizer_func=tokenize, token_min_len=TOKEN_MIN_LEN,
-        token_max_len=TOKEN_MAX_LEN, lower=True,
+        token_max_len=TOKEN_MAX_LEN, lower=True, article_content='text',
     ):
     """Parse a Wikipedia article, extract all tokens.
 
@@ -478,6 +483,8 @@ def process_article(
         Maximal token length.
     lower : bool
          Convert article text to lower case?
+    article_content : {'text', 'title', 'title_and_text'}, optional
+        Tokenize the cleaned text, the title, or the title followed by a full stop and the cleaned text.
 
     Returns
     -------
@@ -486,7 +493,14 @@ def process_article(
 
     """
     text, title, pageid = args
-    text = filter_wiki(text)
+    if article_content == 'text':
+        text = filter_wiki(text)
+    elif article_content == 'title':
+        text = title
+    elif article_content == 'title_and_text':
+        text = f'{title}. {filter_wiki(text)}'
+    else:
+        raise ValueError(f'Unknown article_content: {article_content!r}')
     result = tokenizer_func(text, token_min_len, token_max_len, lower)
     return result, title, pageid
 
@@ -508,9 +522,9 @@ def _process_article(args):
 
     Parameters
     ----------
-    args : [(str, bool, str, int), (function, int, int, bool)]
-        First element - same as `args` from :func:`~gensim.corpora.wikicorpus.process_article`,
-        second element is tokenizer function, token minimal length, token maximal length, lowercase flag.
+    args : (str, str, int, tuple)
+        Article text, title, page id and the remaining arguments to
+        :func:`~gensim.corpora.wikicorpus.process_article`.
 
     Returns
     -------
@@ -522,13 +536,7 @@ def _process_article(args):
     Should not be called explicitly. Use :func:`~gensim.corpora.wikicorpus.process_article` instead.
 
     """
-    tokenizer_func, token_min_len, token_max_len, lower = args[-1]
-    args = args[:-1]
-
-    return process_article(
-        args, tokenizer_func=tokenizer_func, token_min_len=token_min_len,
-        token_max_len=token_max_len, lower=lower,
-    )
+    return process_article(args[:-1], *args[-1])
 
 
 class WikiCorpus(TextCorpus):
@@ -573,6 +581,7 @@ class WikiCorpus(TextCorpus):
             self, fname, processes=None, lemmatize=None, dictionary=None, metadata=False,
             filter_namespaces=('0',), tokenizer_func=tokenize, article_min_tokens=ARTICLE_MIN_WORDS,
             token_min_len=TOKEN_MIN_LEN, token_max_len=TOKEN_MAX_LEN, lower=True, filter_articles=None,
+            article_content='text',
         ):
         """Initialize the corpus.
 
@@ -606,6 +615,10 @@ class WikiCorpus(TextCorpus):
             If set, each XML article element will be passed to this callable before being processed. Only articles
             where the callable returns an XML element are processed, returning None allows filtering out
             some articles based on customised rules.
+        article_content : {'text', 'title', 'title_and_text'}, optional
+            Tokenize the cleaned article text (default), just the title, or the title followed by a full stop
+            and the cleaned text. The selected content determines the vocabulary and article length.
+            For short titles, use e.g. `article_content='title', article_min_tokens=1`.
         metadata: bool
             Have the `get_texts()` method yield `(content_tokens, (page_id, page_title))` tuples, instead
             of just `content_tokens`.
@@ -622,10 +635,12 @@ class WikiCorpus(TextCorpus):
                 'Perform lemmatization as part of your tokenization function and '
                 'pass it as the tokenizer_func parameter to this initializer.'
             )
+        if article_content not in ('text', 'title', 'title_and_text'):
+            raise ValueError(f'Unknown article_content: {article_content!r}')
+        self.article_content = article_content
         self.fname = fname
         self.filter_namespaces = filter_namespaces
         self.filter_articles = filter_articles
-        self.metadata = metadata
         if processes is None:
             processes = max(1, multiprocessing.cpu_count() - 1)
         self.processes = processes
@@ -636,9 +651,11 @@ class WikiCorpus(TextCorpus):
         self.lower = lower
 
         if dictionary is None:
+            self.metadata = False  # Only the selected tokens belong in the dictionary.
             self.dictionary = Dictionary(self.get_texts())
         else:
             self.dictionary = dictionary
+        self.metadata = metadata
 
     @property
     def input(self):
@@ -678,11 +695,16 @@ class WikiCorpus(TextCorpus):
         articles, articles_all = 0, 0
         positions, positions_all = 0, 0
 
-        tokenization_params = (self.tokenizer_func, self.token_min_len, self.token_max_len, self.lower)
+        article_content = getattr(self, 'article_content', 'text')  # Support previously saved corpora.
+        tokenization_params = (
+            self.tokenizer_func, self.token_min_len, self.token_max_len, self.lower, article_content,
+        )
         texts = (
-            (text, title, pageid, tokenization_params)
-            for title, text, pageid
-            in extract_pages(bz2.BZ2File(self.fname), self.filter_namespaces, self.filter_articles)
+            ('' if article_content == 'title' else text, title, pageid, tokenization_params)
+            for title, text, pageid in extract_pages(
+                bz2.BZ2File(self.fname), self.filter_namespaces, self.filter_articles,
+                skip_filtered=article_content != 'text',
+            )
         )
         pool = multiprocessing.Pool(self.processes, init_to_ignore_interrupt)
 
