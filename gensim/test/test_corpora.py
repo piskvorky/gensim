@@ -640,6 +640,38 @@ class TestWikiCorpus(TestTextCorpus):
         first_text = next(corpus.get_texts())
         self.assertEqual(expected, first_text)
 
+    def test_article_content_title(self):
+        def keep_first(elem, title, **kwargs):
+            return title == 'Article1'
+
+        corpus = self.corpus_class(
+            self.fname, article_content='title', article_min_tokens=1, processes=1,
+            filter_articles=keep_first, metadata=True,
+        )
+        self.assertEqual(set(corpus.dictionary.token2id), {'article'})
+        self.assertEqual(list(corpus.get_texts()), [(['article'], ('1', 'Article1'))])
+
+    def test_article_content_title_and_text(self):
+        corpus = self.corpus_class(
+            self.fname, article_content='title_and_text', article_min_tokens=4, processes=1,
+            tokenizer_func=custom_tokenizer, lower=False,
+        )
+        # The first article has only three tokens without its title.
+        self.assertIn('Article1.', corpus.dictionary.token2id)
+        texts = corpus.get_texts()
+        self.assertEqual(next(texts), ['Article1.', 'computer', 'human', 'interface'])
+        self.assertIn('survey', next(texts))
+
+    def test_article_content_excluded_namespace(self):
+        corpus = self.corpus_class(
+            self.fname, article_content='title_and_text', article_min_tokens=1, processes=1, filter_namespaces=('1',),
+        )
+        self.assertEqual(len(corpus.dictionary), 0)
+
+    def test_article_content_invalid(self):
+        with self.assertRaisesRegex(ValueError, 'article_content'):
+            self.corpus_class(self.fname, article_content='unknown')
+
     def test_len(self):
         # When there is no min_token limit all 9 articles must be registered.
         corpus = self.corpus_class(self.fname, article_min_tokens=0)
