@@ -478,6 +478,15 @@ class TestMalletCorpus(TestLowCorpus):
         self.corpus_class = malletcorpus.MalletCorpus
         self.file_extension = '.mallet'
 
+    def test_load_with_metadata_and_inferred_vocabulary(self):
+        fname = datapath('testcorpus.mallet')
+        plain = self.corpus_class(fname)
+        corpus = self.corpus_class(fname, metadata=True)
+
+        self.assertEqual(corpus.id2word, plain.id2word)
+        expected = [(doc, (str(i), 'en')) for i, doc in enumerate(plain, 1)]
+        self.assertEqual(list(corpus), expected)
+
     def test_load_with_metadata(self):
         fname = datapath('testcorpus.' + self.file_extension.lstrip('.'))
         corpus = self.corpus_class(fname)

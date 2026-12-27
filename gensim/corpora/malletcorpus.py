@@ -71,8 +71,10 @@ class MalletCorpus(LowCorpus):
             :meth:`~gensim.corpora.malletcorpus.MalletCorpus.docbyoffset`
 
        """
-        self.metadata = metadata
+        # LowCorpus iterates over plain documents when inferring the vocabulary.
+        self.metadata = False
         LowCorpus.__init__(self, fname, id2word)
+        self.metadata = metadata
 
     def _calculate_num_docs(self):
         """Get number of documents.
