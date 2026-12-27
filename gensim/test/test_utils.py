@@ -11,9 +11,57 @@ import logging
 import unittest
 
 import numpy as np
+from scipy import sparse
 
 from gensim import utils
-from gensim.test.utils import datapath, get_tmpfile
+from gensim.test.utils import datapath, get_tmpfile, temporary_file
+
+
+class TestSaveLoad(unittest.TestCase):
+    def test_dense_sep_limit_in_bytes(self):
+        obj = utils.SaveLoad()
+        obj.large = np.arange(4, dtype=np.float64)
+        obj.small = obj.large.astype(np.float32)
+        with temporary_file('dense') as path:
+            obj.save(path, sep_limit=obj.large.nbytes)
+            loaded = utils.SaveLoad.load(path, mmap='r')
+            self.assertIsInstance(loaded.large, np.memmap)
+            self.assertNotIsInstance(loaded.small, np.memmap)
+            np.testing.assert_array_equal(loaded.large, obj.large)
+            np.testing.assert_array_equal(loaded.small, obj.small)
+            del loaded  # Release the memory map before removing the files on Windows.
+
+    def test_object_array_stays_in_pickle(self):
+        obj = utils.SaveLoad()
+        obj.tokens = np.array(['one', 'two'], dtype=object)
+        with temporary_file('tokens') as path:
+            obj.save(path, sep_limit=obj.tokens.nbytes)
+            loaded = utils.SaveLoad.load(path)
+            np.testing.assert_array_equal(loaded.tokens, obj.tokens)
+
+    def test_scalar_array_keeps_shape(self):
+        obj = utils.SaveLoad()
+        obj.scalar = np.array(3.0)
+        for filename in ('scalar', 'scalar.gz'):
+            with self.subTest(filename=filename), temporary_file(filename) as path:
+                obj.save(path, sep_limit=obj.scalar.nbytes)
+                loaded = utils.SaveLoad.load(path)
+                self.assertEqual(loaded.scalar.shape, ())
+                self.assertEqual(loaded.scalar, obj.scalar)
+
+    def test_sparse_sep_limit_in_bytes(self):
+        for matrix_type in (sparse.csr_matrix, sparse.csc_matrix):
+            obj = utils.SaveLoad()
+            obj.matrix = matrix_type([[1., 0., 2.], [0., 3., 0.]])
+            matrix = obj.matrix
+            size = matrix.data.nbytes + matrix.indices.nbytes + matrix.indptr.nbytes
+            for limit in (size, size + 1):
+                with self.subTest(matrix_type=matrix_type, limit=limit), temporary_file('sparse') as path:
+                    obj.save(path, sep_limit=limit)
+                    loaded = utils.SaveLoad.load(path, mmap='r')
+                    self.assertEqual(isinstance(loaded.matrix.data, np.memmap), limit == size)
+                    np.testing.assert_array_equal(loaded.matrix.toarray(), matrix.toarray())
+                    del loaded
 
 
 class TestIsCorpus(unittest.TestCase):
