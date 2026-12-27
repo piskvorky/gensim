@@ -649,9 +649,14 @@ class SaveLoad:
         if separately is None:
             separately = []
             for attrib, val in self.__dict__.items():
-                if isinstance(val, np.ndarray) and val.size >= sep_limit:
-                    separately.append(attrib)
-                elif isinstance(val, sparse_matrices) and val.nnz >= sep_limit:
+                # Object arrays cannot be loaded from .npy files with allow_pickle=False.
+                if isinstance(val, np.ndarray) and not val.dtype.hasobject:
+                    size = val.nbytes
+                elif isinstance(val, sparse_matrices):
+                    size = val.data.nbytes + val.indices.nbytes + val.indptr.nbytes
+                else:
+                    continue
+                if size >= sep_limit:
                     separately.append(attrib)
 
         with ignore_deprecation_warning():
@@ -676,10 +681,12 @@ class SaveLoad:
                     numpys.append(attrib)
                     logger.info("storing np array '%s' to %s", attrib, subname(fname, attrib))
 
+                    # Keep zero-dimensional arrays scalar when making the data contiguous.
+                    val = np.asarray(val, order='C')
                     if compress:
-                        np.savez_compressed(subname(fname, attrib), val=np.ascontiguousarray(val))
+                        np.savez_compressed(subname(fname, attrib), val=val)
                     else:
-                        np.save(subname(fname, attrib), np.ascontiguousarray(val))
+                        np.save(subname(fname, attrib), val)
 
                 elif isinstance(val, (scipy.sparse.csr_matrix, scipy.sparse.csc_matrix)) and attrib not in ignore:
                     scipys.append(attrib)
@@ -740,7 +747,9 @@ class SaveLoad:
             If list of str: store these attributes into separate files. The automated size check
             is not performed in this case.
         sep_limit : int, optional
-            Don't store arrays smaller than this separately. In bytes.
+            Store arrays of at least this many bytes separately, measured before compression.
+            For CSR and CSC matrices, count the combined size of `data`, `indices` and `indptr`.
+            Arrays containing Python objects stay in the main pickle.
         ignore : frozenset of str, optional
             Attributes that shouldn't be stored at all.
         pickle_protocol : int, optional
