@@ -1233,6 +1233,8 @@ def chunkize_serial(iterable, chunksize, as_numpy=False, dtype=np.float32):
         [[0, 1, 2], [3, 4, 5], [6, 7, 8], [9]]
 
     """
+    if int(chunksize) < 1:
+        raise ValueError("chunksize must be >= 1")
     it = iter(iterable)
     while True:
         if as_numpy:

@@ -235,6 +235,11 @@ class TestWindowing(unittest.TestCase):
         expected = [1, 2, 3, 4, 5, 6]
         self.assertEqual(utils.flatten(not_nested), expected)
 
+    def test_chunkize_serial_invalid_chunksize(self):
+        for bad_chunksize in (0, 0.5, -1):
+            with self.assertRaises(ValueError):
+                list(utils.chunkize_serial([1, 2, 3], chunksize=bad_chunksize))
+
 
 class TestSaveAsLineSentence(unittest.TestCase):
     def test_save_as_line_sentence_en(self):
