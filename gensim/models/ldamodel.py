@@ -820,6 +820,13 @@ class LdaModel(interfaces.TransformationABC, basemodel.BaseTopicModel):
 
         self.eta = update_dir_prior(self.eta, N, logphat, rho)
 
+        # LdaState keeps its own reference to eta and get_lambda() reads
+        # it from there, so point the state at the learned prior and
+        # refresh the cached Elogbeta that inference uses.
+        if self.state is not None:
+            self.state.eta = self.eta
+            self.sync_state()
+
         assert self.eta.dtype == self.dtype
         return self.eta
 
