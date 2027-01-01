@@ -370,7 +370,10 @@ class WordOccurrenceAccumulator(WindowedTextsAnalyzer):
             self._uniq_words[np.unique(window)] = True
             self._current_doc_num = doc_num
         else:
-            self._uniq_words[self._token_at_edge] = False
+            # The leaving token may occur again inside the new window;
+            # only clear it from the mask once it is really gone.
+            if self._token_at_edge not in window:
+                self._uniq_words[self._token_at_edge] = False
             self._uniq_words[window[-1]] = True
 
         self._token_at_edge = window[0]

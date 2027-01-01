@@ -124,6 +124,29 @@ class TestInvertedIndexAccumulator(BaseTestCases.TextAnalyzerTestBase):
 class TestWordOccurrenceAccumulator(BaseTestCases.TextAnalyzerTestBase):
     accumulator_cls = WordOccurrenceAccumulator
 
+    def test_repeated_token_stays_in_sliding_window(self):
+        # Windows are ['a', 'b', 'a'], ['b', 'a', 'c'] and ['e', 'f', 'g'].
+        # 'a' leaves the first window while another 'a' is still inside
+        # the second one, so it must keep counting there.
+        texts = [['a', 'b', 'a', 'c'], ['e', 'f', 'g']]
+        dictionary = Dictionary(texts)
+        relevant_ids = {dictionary.token2id['a'], dictionary.token2id['c']}
+        accumulator = WordOccurrenceAccumulator(relevant_ids, dictionary).accumulate(texts, 3)
+
+        self.assertEqual(2, accumulator.get_occurrences('a'))
+        self.assertEqual(1, accumulator.get_occurrences('c'))
+        self.assertEqual(1, accumulator.get_co_occurrences('a', 'c'))
+
+        # Same thing over a longer slide: ['x', 'y', 'x'], ['y', 'x', 'z'],
+        # ['x', 'z', 'w'] all contain 'x'.
+        texts = [['x', 'y', 'x', 'z', 'w']]
+        dictionary = Dictionary(texts)
+        relevant_ids = {dictionary.token2id['x'], dictionary.token2id['w']}
+        accumulator = WordOccurrenceAccumulator(relevant_ids, dictionary).accumulate(texts, 3)
+
+        self.assertEqual(3, accumulator.get_occurrences('x'))
+        self.assertEqual(1, accumulator.get_co_occurrences('x', 'w'))
+
 
 class TestParallelWordOccurrenceAccumulator(BaseTestCases.TextAnalyzerTestBase):
     accumulator_cls = ParallelWordOccurrenceAccumulator
