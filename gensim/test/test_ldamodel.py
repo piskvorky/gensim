@@ -154,6 +154,17 @@ class TestLdaModel(unittest.TestCase, basetmtests.TestBaseTopicModel):
         # did we learn something?
         self.assertFalse(np.allclose(model1.eta, modelauto.eta))
 
+        # the state posterior must use the learned eta, not the initial one
+        assert_allclose(modelauto.state.eta, modelauto.eta)
+        assert_allclose(
+            modelauto.state.get_lambda(),
+            modelauto.eta + modelauto.state.sstats,
+        )
+        assert_allclose(
+            modelauto.expElogbeta,
+            np.exp(ldamodel.dirichlet_expectation(modelauto.state.get_lambda())),
+        )
+
     def test_eta(self):
         kwargs = dict(
             id2word=dictionary,
